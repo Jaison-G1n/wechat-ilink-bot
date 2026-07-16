@@ -1,0 +1,10 @@
+spring:
+  application:
+    name: wechat-ilink-bot
+
+server:
+  port: 8080
+
+ilink:
+  channel-version: 1.0.0
+  heartbeat: true
