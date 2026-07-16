@@ -1,22 +1,24 @@
 package com.example.ilinkbot.handler;
 
 import com.example.ilinkbot.service.ChatService;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.util.StringUtils;
 
+@Slf4j
 @Service
+@RequiredArgsConstructor
 public class MessageHandler {
 
     private final ChatService chatService;
 
-    public MessageHandler(ChatService chatService) {
-        this.chatService = chatService;
-    }
-
-    public String handle(String text) {
-        if ("你好".equals(text)) {
-            return "你好，我是机器人";
+    public String handle(String message) {
+        if (!StringUtils.hasText(message)) {
+            return "我还没有收到有效内容";
         }
 
-        return chatService.chat(text);
+        log.info("用户消息: {}", message);
+        return chatService.chat(message);
     }
 }

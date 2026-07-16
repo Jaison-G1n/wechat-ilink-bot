@@ -1,11 +1,6 @@
 package com.example.ilinkbot.service;
 
-import org.springframework.stereotype.Service;
+public interface ChatService {
 
-@Service
-public class ChatService {
-
-    public String chat(String message) {
-        return "收到";
-    }
+    String chat(String message);
 }

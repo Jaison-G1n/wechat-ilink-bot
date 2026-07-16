@@ -1,4 +1,6 @@
 spring:
+  config:
+    import: optional:file:.env[.properties]
   application:
     name: wechat-ilink-bot
 
@@ -6,5 +8,27 @@ server:
   port: 8080
 
 ilink:
+  auto-start: true
   channel-version: 1.0.0
-  heartbeat: true
+  connect-timeout-ms: 15000
+  read-timeout-ms: 15000
+  write-timeout-ms: 15000
+  login-timeout-ms: 120000
+  http-max-retries: 3
+  retry-base-delay-ms: 1000
+  retry-max-delay-ms: 10000
+  retry-jitter-enabled: true
+  heartbeat-enabled: true
+  heartbeat-interval-ms: 30000
+  auto-reconnect-enabled: true
+  reconnect-max-attempts: 3
+  reconnect-base-delay-ms: 1000
+  reconnect-max-delay-ms: 10000
+
+deepseek:
+  api-key: ${DEEPSEEK_API_KEY:}
+  base-url: https://api.deepseek.com
+  model: deepseek-chat
+  temperature: 0.7
+  system-prompt: 你是一个智能助手
+  timeout: 30s
