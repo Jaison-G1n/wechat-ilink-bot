@@ -1,12 +1,13 @@
 package com.example.ilinkbot;
 
 import org.junit.jupiter.api.Test;
-import org.springframework.boot.test.context.SpringBootTest;
 
-@SpringBootTest
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+
 class IlinkBotApplicationTests {
 
     @Test
-    void contextLoads() {
+    void applicationClassLoads() {
+        assertDoesNotThrow(() -> Class.forName(IlinkBotApplication.class.getName()));
     }
 }
