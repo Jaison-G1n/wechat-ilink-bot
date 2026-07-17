@@ -30,6 +30,10 @@ public class ChatService {
     }
 
     public String chat(String userId, String message) throws IOException {
+        return chat(userId, message, config.systemPrompt());
+    }
+
+    public String chat(String userId, String message, String systemPrompt) throws IOException {
         if (userId == null || userId.isBlank()) {
             throw new IllegalArgumentException("userId must not be blank");
         }
@@ -39,7 +43,7 @@ public class ChatService {
 
         synchronized (lockFor(userId)) {
             List<ChatMessage> requestMessages = new ArrayList<>();
-            requestMessages.add(ChatMessage.system(config.systemPrompt()));
+            requestMessages.add(ChatMessage.system(systemPrompt));
             requestMessages.addAll(
                     repository.loadRecentHistory(userId, config.maxHistoryRounds()));
             requestMessages.add(ChatMessage.user(message));
@@ -47,6 +51,12 @@ public class ChatService {
             String answer = modelClient.chat(List.copyOf(requestMessages));
             repository.saveExchange(userId, message, answer);
             return answer;
+        }
+    }
+
+    public void recordExchange(String userId, String userMessage, String assistantMessage) {
+        synchronized (lockFor(userId)) {
+            repository.saveExchange(userId, userMessage, assistantMessage);
         }
     }
 
