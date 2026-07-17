@@ -2,12 +2,11 @@ package com.example.ilinkbot.bot;
 
 import com.example.ilinkbot.handler.MessageHandler;
 import com.example.ilinkbot.model.Message;
+import java.io.IOException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
-@Service
 public class WechatBotService {
 
     private static final Logger log = LoggerFactory.getLogger(WechatBotService.class);
@@ -27,9 +26,13 @@ public class WechatBotService {
     }
 
     public void handleIncomingMessage(Message message) {
-        String reply = messageHandler.handle(message.getContent());
-        if (StringUtils.hasText(reply)) {
-            sendMessage(message.getUserId(), reply);
+        try {
+            String reply = messageHandler.handle(message.getUserId(), message.getContent());
+            if (StringUtils.hasText(reply)) {
+                sendMessage(message.getUserId(), reply);
+            }
+        } catch (IOException e) {
+            log.error("Chat model request failed. userId={}", message.getUserId(), e);
         }
     }
 }

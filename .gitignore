@@ -1,5 +1,11 @@
 HELP.md
+.env
+.env.*
+!.env.example
 target/
+data/
+*.mv.db
+*.trace.db
 .mvn/wrapper/maven-wrapper.jar
 !**/src/main/**/target/
 !**/src/test/**/target/
