@@ -1,7 +1,10 @@
 package com.example.ilinkbot.bot;
 
 import com.example.ilinkbot.exception.BotException;
+import com.example.ilinkbot.handler.ImageGenerationCommandHandler;
+import com.example.ilinkbot.handler.ImageMessageHandler;
 import com.example.ilinkbot.handler.MessageHandler;
+import com.example.ilinkbot.model.generation.ImageGenerationResult;
 import com.example.ilinkbot.model.Message;
 import com.github.wechat.ilink.sdk.ILinkClient;
 import com.github.wechat.ilink.sdk.core.exception.ILinkException;
@@ -12,6 +15,7 @@ import jakarta.annotation.PostConstruct;
 import java.io.IOException;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -27,6 +31,10 @@ public class WechatBotService {
     private final ILinkClient client;
 
     private final MessageHandler messageHandler;
+
+    private final ImageMessageHandler imageMessageHandler;
+
+    private final ImageGenerationCommandHandler imageGenerationCommandHandler;
 
     @Value("${ilink.auto-start:true}")
     private boolean autoStart;
@@ -71,36 +79,72 @@ public class WechatBotService {
     }
 
     private void handleIncomingMessage(WeixinMessage weixinMessage) {
-        Message message = toMessage(weixinMessage);
+        String userId = weixinMessage.getFrom_user_id();
+        List<MessageItem> items = weixinMessage.getItem_list();
+        if (!StringUtils.hasText(userId) || items == null || items.isEmpty()) {
+            return;
+        }
+
+        Optional<MessageItem> imageItem = findFirstImageItem(items);
+        if (imageItem.isPresent()) {
+            String reply = imageMessageHandler.handle(userId, imageItem.get());
+            sendImageReply(userId, reply);
+            return;
+        }
+
+        Message message = toMessage(weixinMessage, items);
         if (!StringUtils.hasText(message.getUserId()) || !StringUtils.hasText(message.getContent())) {
+            log.info("收到暂不支持的消息类型，userId={}", message.getUserId());
             return;
         }
 
         log.info("收到消息 userId={} content={}", message.getUserId(), message.getContent());
+        if (imageGenerationCommandHandler.supports(message.getUserId(), message.getContent())) {
+            ImageGenerationResult result = imageGenerationCommandHandler.handle(message.getUserId(), message.getContent());
+            if (StringUtils.hasText(result.reply())) {
+                sendMessage(message.getUserId(), result.reply());
+            }
+            return;
+        }
+
         String reply = messageHandler.handle(message.getContent());
         if (StringUtils.hasText(reply)) {
             sendMessage(message.getUserId(), reply);
         }
     }
 
-    private Message toMessage(WeixinMessage weixinMessage) {
+    private void sendImageReply(String userId, String text) {
+        try {
+            client.sendText(userId, text);
+            log.info("图片回复发送成功，userId={}", userId);
+        } catch (ILinkException e) {
+            log.error("图片回复发送失败，userId={}", userId, e);
+        } catch (IOException e) {
+            log.error("图片回复发送失败，userId={}", userId, e);
+        }
+    }
+
+    private Message toMessage(WeixinMessage weixinMessage, List<MessageItem> items) {
         Message message = new Message();
         message.setUserId(weixinMessage.getFrom_user_id());
-        message.setContent(extractTextContent(weixinMessage));
+        message.setContent(extractTextContent(items));
         return message;
     }
 
-    private String extractTextContent(WeixinMessage message) {
-        List<MessageItem> items = message.getItem_list();
-        if (items == null || items.isEmpty()) {
-            return "";
-        }
-
+    private String extractTextContent(List<MessageItem> items) {
         return items.stream()
+                .filter(Objects::nonNull)
                 .map(MessageItem::getText_item)
                 .filter(Objects::nonNull)
                 .map(TextItem::getText)
                 .filter(StringUtils::hasText)
                 .collect(Collectors.joining("\n"));
+    }
+
+    private Optional<MessageItem> findFirstImageItem(List<MessageItem> items) {
+        return items.stream()
+                .filter(Objects::nonNull)
+                .filter(item -> item.getImage_item() != null)
+                .findFirst();
     }
 }

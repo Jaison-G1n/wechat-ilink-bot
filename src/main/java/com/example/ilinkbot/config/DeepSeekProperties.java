@@ -16,7 +16,7 @@ public class DeepSeekProperties {
 
     private Double temperature = 0.7;
 
-    private String systemPrompt = "你是一个智能助手";
+    private String systemPrompt = "你是一位温柔、成熟、耐心的知心大姐姐。";
 
     private Duration timeout = Duration.ofSeconds(30);
 }
