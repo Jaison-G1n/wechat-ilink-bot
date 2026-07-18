@@ -7,6 +7,7 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
 @SpringBootApplication(scanBasePackages = "com.example.ilinkbot")
 public class IlinkBotApplication {
 
+    /** 启动 Spring Boot 容器，并触发 Bean 创建及 WechatBotRunner 执行。 */
     public static void main(String[] args) {
         SpringApplication.run(IlinkBotApplication.class, args);
     }

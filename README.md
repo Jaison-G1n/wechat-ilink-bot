@@ -42,7 +42,7 @@ $env:DEEPSEEK_API_KEY='你的 API Key'
 | `DEEPSEEK_MAX_HISTORY_ROUNDS` | `10` | 每个用户携带的最近对话轮数 |
 | `DEEPSEEK_TIMEOUT_SECONDS` | `60` | 单次模型调用超时秒数 |
 | `DEEPSEEK_SYSTEM_PROMPT` | 内置中文助手提示词 | 系统提示词 |
-| `CONVERSATION_DB_URL` | `jdbc:h2:file:./data/wechat-bot` | H2 JDBC 地址 |
+| `CONVERSATION_DB_URL` | `jdbc:h2:file:./data/wechat-bot;AUTO_SERVER=TRUE` | H2 JDBC 地址 |
 | `BAILIAN_API_KEY` | 无 | 百炼业务空间 API Key |
 | `BAILIAN_COMPATIBLE_BASE_URL` | 无 | 业务空间 OpenAI 兼容地址 |
 | `BAILIAN_DASHSCOPE_BASE_URL` | 无 | 业务空间 DashScope 地址 |
@@ -83,7 +83,6 @@ DeepSeek 会将请求路由为四类意图，并加载对应系统提示词：
 
 - `GENERAL_CHAT`：普通聊天与知识问答。
 - `IMAGE_UNDERSTANDING`：根据视觉模型描述回答图片问题，禁止编造图中细节。
-- `OCR_DOCUMENT`：优先还原图片文字、数字、表格和层级结构。
 - `IMAGE_GENERATION`：保留绘图主体、风格、构图、比例和限制条件。
 
 ### 图片比例

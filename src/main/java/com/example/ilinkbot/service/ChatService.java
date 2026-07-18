@@ -22,6 +22,7 @@ public class ChatService {
     private final DeepSeekProperties config;
     private final Object[] userLocks = new Object[LOCK_STRIPES];
 
+    /** 注入历史仓库、模型客户端和聊天配置，并初始化用户分段锁。 */
     public ChatService(
             ConversationRepository repository,
             ChatModelClient modelClient,
@@ -34,10 +35,12 @@ public class ChatService {
         }
     }
 
+    /** 使用默认系统提示词完成一轮对话。 */
     public String chat(String userId, String message) throws IOException {
         return chat(userId, message, config.systemPrompt());
     }
 
+    /** 组合指定系统提示词、最近历史和当前消息，调用模型并保存问答。 */
     public String chat(String userId, String message, String systemPrompt) throws IOException {
         if (userId == null || userId.isBlank()) {
             throw new IllegalArgumentException("userId must not be blank");
@@ -61,12 +64,14 @@ public class ChatService {
         }
     }
 
+    /** 保存非普通文本链路产生的一问一答，例如图片生成记录。 */
     public void recordExchange(String userId, String userMessage, String assistantMessage) {
         synchronized (lockFor(userId)) {
             repository.saveExchange(userId, userMessage, assistantMessage);
         }
     }
 
+    /** 根据 userId 选择稳定的分段锁，保证同一用户消息按顺序处理。 */
     private Object lockFor(String userId) {
         return userLocks[Math.floorMod(userId.hashCode(), userLocks.length)];
     }
