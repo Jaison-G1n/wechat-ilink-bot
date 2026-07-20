@@ -48,7 +48,9 @@ $env:DEEPSEEK_API_KEY='你的 API Key'
 | `BAILIAN_DASHSCOPE_BASE_URL` | 无 | 业务空间 DashScope 地址 |
 | `BAILIAN_VISION_MODEL` | 无，必填 | 在百炼广场启用的图片理解模型 ID |
 | `BAILIAN_IMAGE_MODEL` | 无，必填 | 在百炼广场启用的图片生成模型 ID |
+| `BAILIAN_SPEECH_MODEL` | 无，必填 | 在百炼广场启用的语音识别模型 ID |
 | `BAILIAN_TIMEOUT_SECONDS` | `120` | 百炼请求超时秒数 |
+| `BAILIAN_MAX_INPUT_VOICE_BYTES` | `10485760` | 输入语音最大字节数 |
 
 ## 构建和运行
 
