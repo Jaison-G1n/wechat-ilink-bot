@@ -193,11 +193,25 @@ TTS_ENABLED=false
 TTS_BASE_URL=https://dashscope.aliyuncs.com/api/v1
 TTS_MODEL=qwen3-tts-instruct-flash-2026-01-26
 TTS_VOICE_ID=Cherry
+
+VOICE_REPLY_LLM_MODEL=qwen3.5-flash-2026-02-23
+VOICE_REPLY_LLM_ENABLE_THINKING=false
+VOICE_REPLY_LLM_TIMEOUT_SECONDS=45
+VOICE_REPLY_LLM_MAX_OUTPUT_TOKENS=384
+VOICE_REPLY_LLM_MAX_CHINESE_CHARACTERS=240
+VOICE_REPLY_LLM_RETRY_ENABLED=false
 ```
 
 `DASHSCOPE_BASE_URL` 给普通聊天、视觉理解、语音理解使用，通常以 `/compatible-mode/v1` 结尾。
 
 `DASHSCOPE_WORKSPACE_HOST` 给文生图模型使用，只填业务空间根域名，不要包含 `/compatible-mode/v1`、`/chat/completions` 或 `/api/v1`。
+
+### 对接快速检查
+
+1. 从 `.env.example` 创建本地 `.env`，只填写自己的 API Key；不要提交 `.env`。
+2. 要启用语音回复，设置 `TTS_ENABLED=true`、有效的 `TTS_VOICE_ID`，并确保 `ffmpeg -version` 可执行。
+3. 首次启动会在 `SPRING_DATASOURCE_URL` 指向的 SQLite 数据库上执行 Flyway `V1` 至 `V4` 迁移。
+4. `data/wechat-ilink-bot.sqlite` 和 `data/media/` 是本地运行数据，均已忽略，不应提交或在不同环境之间直接复制覆盖。
 
 ## 主要模型配置
 
@@ -213,6 +227,16 @@ llm:
 类名保持通用：微信层只依赖 `ChatService`，当前实现是 `LargeLanguageModelService`。以后要换其他模型，只改实现或配置，不需要改 `WechatBotService`。
 
 视觉和语音配置分别在 `vision.model`、`audio.model` 下。类名也保持通用：`VisionModelClient`、`VisionModelService`、`AudioModelClient`。
+
+当前模型职责如下：
+
+| 场景 | 模型或配置 |
+| --- | --- |
+| 普通文字聊天 | `llm.model`，默认 `qwen3.7-plus` |
+| 语义意图识别 | `intent.model.model`，默认 `qwen-turbo` |
+| 语音回复文本 | `voice-reply.llm.model`，默认 `qwen3.5-flash-2026-02-23` |
+| 语音合成 | `TTS_MODEL`，默认 `qwen3-tts-instruct-flash-2026-01-26` |
+| 图片理解、音频理解、文生图 | 分别使用 `vision.model`、`audio.model`、`image-generation.model` |
 
 ## 语音回复
 
@@ -260,21 +284,21 @@ POST ${TTS_BASE_URL}/services/aigc/multimodal-generation/generation
 
 ```text
 TTS 音频
-  -> ffmpeg -y -i input -vn -ac 1 -b:a 96k -f mp3 AI语音回答-时间戳.mp3
+  -> ffmpeg -y -i input -vn -ac 1 -b:a 96k -f mp3 <动态短文件名>.mp3
   -> iLink SDK sendFile()
 ```
 
-发送文件名格式：
+成功的语音回复消息顺序固定为：
 
 ```text
-AI语音回答-时间戳.mp3
+正在生成语音中，请稍等一下。
+  -> MP3 文件卡片（动态短文件名，例如 Java介绍.mp3）
+  -> 需要我帮你生成带字幕的视频吗？
 ```
 
-文件说明：
+`sendFile` 的 description 传空字符串，不能填写 `AI语音回答` 或模型回答内容；否则微信可能将它额外展示为文本消息。`AI语音回答` 仅可能作为异常兜底文件名的一部分，不会作为独立文本发送。
 
-```text
-微信暂时不展示机器人语音气泡，已改为音频文件。
-```
+MP3 发送失败时才降级发送文字答案，成功时不会额外发送模型答案文本。
 
 最终调用 iLink SDK 2.3.3 的真实方法：
 
@@ -351,6 +375,8 @@ jdbc:sqlite:./data/wechat-ilink-bot.sqlite
 
 Flyway 负责初始化表结构。当前用于保存用户、消息、模型调用日志、生图任务、生成上下文和语音待处理上下文。图片和音频原始 bytes 不会长期保存到数据库。
 
+媒体原始文件写入 `data/media/`，数据库只保存元数据和相对存储路径；SQLite 不保存图片或音频的 `byte[]`。本地数据库和媒体目录都属于运行数据。
+
 ## 启动
 
 ```powershell
@@ -374,6 +400,8 @@ Flyway 负责初始化表结构。当前用于保存用户、消息、模型调�
 ```
 
 测试环境会关闭微信自动启动和真实模型调用。模型客户端测试使用本地模拟服务，不会消耗真实百炼额度。
+
+当前主分支基线为 `149` 个测试。提交前至少执行一次完整测试；真实微信账号的 MP3 展示与字幕视频确认仍需在目标账号上人工验证。
 
 ## 后续扩展
 
