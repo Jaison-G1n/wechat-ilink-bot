@@ -1,6 +1,6 @@
 package com.example.ilinkbot.handler;
 
-import com.example.ilinkbot.service.ChatService;
+import com.example.ilinkbot.service.chat.ChatService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;

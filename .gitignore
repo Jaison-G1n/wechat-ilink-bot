@@ -2,6 +2,13 @@ HELP.md
 target/
 .env
 .env.local
+data/*
+!data/.gitkeep
+data/media/
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+*.db
 .mvn/wrapper/maven-wrapper.jar
 !**/src/main/**/target/
 !**/src/test/**/target/

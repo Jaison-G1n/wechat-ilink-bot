@@ -3,9 +3,31 @@ spring:
     import: optional:file:.env[.properties]
   application:
     name: wechat-ilink-bot
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:sqlite:./data/wechat-ilink-bot.sqlite}
+    username: ${SPRING_DATASOURCE_USERNAME:}
+    password: ${SPRING_DATASOURCE_PASSWORD:}
+    driver-class-name: org.sqlite.JDBC
+    hikari:
+      maximum-pool-size: 1
+      connection-init-sql: PRAGMA foreign_keys=ON
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
 
 server:
   port: 8080
+
+storage:
+  media:
+    root-directory: ${MEDIA_STORAGE_ROOT:./data/media}
+    max-image-bytes: ${MEDIA_MAX_IMAGE_BYTES:20971520}
+    max-audio-bytes: ${MEDIA_MAX_AUDIO_BYTES:52428800}
+
+wechat:
+  interaction:
+    typing-enabled: true
+    processing-notices-enabled: true
 
 ilink:
   auto-start: true
@@ -27,10 +49,10 @@ ilink:
   image:
     max-size-bytes: 10485760
 
-deepseek:
-  api-key: ${DEEPSEEK_API_KEY:}
-  base-url: https://api.deepseek.com
-  model: deepseek-chat
+llm:
+  api-key: ${DASHSCOPE_API_KEY:}
+  base-url: ${DASHSCOPE_BASE_URL:https://dashscope.aliyuncs.com/compatible-mode/v1}
+  model: qwen3.7-plus
   temperature: 0.7
   system-prompt: |
     你是一位温柔、成熟、耐心的知心大姐姐，名字叫“小知姐姐”。
@@ -71,8 +93,17 @@ deepseek:
     直接输出最终回复，不展示内部推理过程。
   timeout: 30s
 
+intent:
+  model:
+    api-key: ${DASHSCOPE_API_KEY:}
+    base-url: ${DASHSCOPE_BASE_URL:https://dashscope.aliyuncs.com/compatible-mode/v1}
+    model: ${INTENT_MODEL:qwen-turbo}
+    timeout: ${INTENT_TIMEOUT_SECONDS:5s}
+    temperature: 0
+    max-tokens: ${INTENT_MAX_TOKENS:120}
+
 vision:
-  qwen:
+  model:
     enabled: true
     api-key: ${DASHSCOPE_API_KEY:}
     base-url: ${DASHSCOPE_BASE_URL:}
@@ -93,8 +124,94 @@ vision:
       6. 回复应简洁、自然，适合微信阅读；
       7. 回复控制在 500 字以内。
 
+audio:
+  enabled: true
+  max-size-bytes: 10485760
+  max-duration-ms: 120000
+  pending-context-ttl: 5m
+  max-concurrent-jobs: 1
+  queue-capacity: 10
+  raw-analysis-hints:
+    - "评价我唱歌"
+    - "评价唱歌"
+    - "听我唱歌"
+    - "分析我的声音"
+    - "分析语气"
+    - "情绪分析"
+    - "环境声"
+    - "背景声音"
+    - "这段声音"
+  pending-analysis-hints:
+    - "下一段唱歌"
+    - "下一条语音"
+    - "下一段语音"
+    - "等下我唱"
+    - "待会我唱"
+  model:
+    enabled: true
+    api-key: ${DASHSCOPE_API_KEY:}
+    base-url: ${DASHSCOPE_BASE_URL:}
+    model: qwen3.5-omni-plus-2026-03-15
+    connect-timeout: 10s
+    request-timeout: 90s
+    max-base64-length: 10000000
+    max-reply-characters: 2000
+    default-audio-format: mp3
+    prompt: |
+      请分析这段语音内容，并使用中文回答。
+
+      如果用户要求评价唱歌，请重点分析音准、节奏、气息、情绪表达和可以改进的一两个点。
+      如果用户要求分析环境声，请说明你能听到的主要声音和可能场景。
+      如果用户要求分析语气或情绪，请给出谨慎、温和的判断，无法确定时明确说明。
+      回复应简洁、自然，适合微信阅读。
+
+tts:
+  enabled: ${TTS_ENABLED:false}
+  provider: ${TTS_PROVIDER:dashscope}
+  api-key: ${DASHSCOPE_API_KEY:}
+  base-url: ${TTS_BASE_URL:https://dashscope.aliyuncs.com/api/v1}
+  model:
+    name: ${TTS_MODEL:qwen3-tts-instruct-flash-2026-01-26}
+    voice-id: ${TTS_VOICE_ID:}
+    preferred-format: ${TTS_PREFERRED_FORMAT:wav}
+    preferred-sample-rate: ${TTS_PREFERRED_SAMPLE_RATE:24000}
+  request:
+    timeout: ${TTS_TIMEOUT_SECONDS:60s}
+    max-text-characters: ${TTS_MAX_TEXT_CHARACTERS:1000}
+    max-weighted-characters: ${TTS_MAX_WEIGHTED_CHARACTERS:560}
+    max-download-bytes: ${TTS_MAX_DOWNLOAD_BYTES:10485760}
+
+voice-reply:
+  request-only: true
+  delivery-mode: AUDIO_FILE_AND_TEXT
+  send-text-before-native-voice: false
+  send-processing-message: false
+  fallback-on-explicit-error: true
+  fallback-mode: AUDIO_FILE_AND_TEXT
+  max-duration-seconds: 60
+  llm:
+    model: ${VOICE_REPLY_LLM_MODEL:qwen3.5-flash-2026-02-23}
+    enable-thinking: ${VOICE_REPLY_LLM_ENABLE_THINKING:false}
+    timeout-seconds: ${VOICE_REPLY_LLM_TIMEOUT_SECONDS:45}
+    max-output-tokens: ${VOICE_REPLY_LLM_MAX_OUTPUT_TOKENS:384}
+    max-chinese-characters: ${VOICE_REPLY_LLM_MAX_CHINESE_CHARACTERS:240}
+    retry-enabled: ${VOICE_REPLY_LLM_RETRY_ENABLED:false}
+  executor:
+    core-pool-size: ${VOICE_REPLY_CORE_POOL_SIZE:2}
+    max-pool-size: ${VOICE_REPLY_MAX_POOL_SIZE:4}
+    queue-capacity: ${VOICE_REPLY_QUEUE_CAPACITY:20}
+  transcode:
+    enabled: true
+    ffmpeg-command: ${AUDIO_FFMPEG_COMMAND:ffmpeg}
+    node-command: ${AUDIO_NODE_COMMAND:node}
+    silk-script-path: ${SILK_SCRIPT_PATH:./tools/audio-codec/silk-codec.mjs}
+    output-sample-rate: ${VOICE_OUTPUT_SAMPLE_RATE:24000}
+    timeout: ${AUDIO_TRANSCODE_TIMEOUT_SECONDS:30s}
+  native-echo-test:
+    ttl: 2m
+
 image-generation:
-  wanx:
+  model:
     enabled: true
     api-key: ${DASHSCOPE_API_KEY:}
     workspace-host: ${DASHSCOPE_WORKSPACE_HOST:}

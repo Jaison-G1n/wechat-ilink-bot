@@ -1,0 +1,11 @@
+package com.example.ilinkbot.intent;
+
+public enum SemanticTextIntentType {
+    CHAT,
+    READ_TEXT,
+    VOICE_REPLY,
+    READ_LAST_REPLY,
+    IMAGE_GENERATION,
+    AUDIO_ANALYSIS_PENDING,
+    UNKNOWN
+}

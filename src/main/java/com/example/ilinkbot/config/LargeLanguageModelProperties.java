@@ -1,0 +1,22 @@
+package com.example.ilinkbot.config;
+
+import java.time.Duration;
+import lombok.Data;
+import org.springframework.boot.context.properties.ConfigurationProperties;
+
+@Data
+@ConfigurationProperties(prefix = "llm")
+public class LargeLanguageModelProperties {
+
+    private String apiKey;
+
+    private String baseUrl = "https://dashscope.aliyuncs.com/compatible-mode/v1";
+
+    private String model = "qwen3.7-plus";
+
+    private Double temperature = 0.7;
+
+    private String systemPrompt = "你是一位温柔、成熟、耐心的知心大姐姐。";
+
+    private Duration timeout = Duration.ofSeconds(30);
+}
