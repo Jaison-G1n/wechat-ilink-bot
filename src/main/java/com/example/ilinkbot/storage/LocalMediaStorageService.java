@@ -34,7 +34,7 @@ public class LocalMediaStorageService implements MediaStorageService {
     @Override
     public StoredMedia store(MediaStorageRequest request) {
         if (request == null || request.bytes() == null || request.bytes().length == 0) throw new IllegalArgumentException("media bytes must not be empty");
-        long max = isImage(request.mediaType()) ? properties.getMaxImageBytes() : properties.getMaxAudioBytes();
+        long max = maxBytes(request.mediaType());
         if (request.bytes().length > max) throw new IllegalArgumentException("media exceeds configured size limit");
         Detected detected = detect(request.bytes(), request.declaredMimeType(), request.mediaType());
         Instant createdAt = request.createdAt() == null ? Instant.now() : request.createdAt();
@@ -70,13 +70,24 @@ public class LocalMediaStorageService implements MediaStorageService {
         return result;
     }
     private boolean isImage(MediaType type) { return type == MediaType.IMAGE || type == MediaType.GENERATED_IMAGE; }
-    private String directory(MediaType type) { return switch (type) { case IMAGE -> "image"; case AUDIO -> "audio"; case GENERATED_IMAGE -> "generated-image"; case GENERATED_AUDIO -> "generated-audio"; case VIDEO -> "video"; }; }
+    private long maxBytes(MediaType type) { return switch (type) { case IMAGE, GENERATED_IMAGE -> properties.getMaxImageBytes(); case AUDIO, GENERATED_AUDIO -> properties.getMaxAudioBytes(); case FILE, VIDEO -> properties.getMaxFileBytes(); }; }
+    private String directory(MediaType type) { return switch (type) { case IMAGE -> "image"; case AUDIO -> "audio"; case GENERATED_IMAGE -> "generated-image"; case GENERATED_AUDIO -> "generated-audio"; case VIDEO -> "video"; case FILE -> "file"; }; }
     private Detected detect(byte[] b, String declared, MediaType type) {
         if (b.length >= 8 && b[0] == (byte) 0x89 && b[1] == 'P' && b[2] == 'N' && b[3] == 'G') return new Detected("image/png", "png");
         if (b.length >= 3 && b[0] == (byte) 0xFF && b[1] == (byte) 0xD8 && b[2] == (byte) 0xFF) return new Detected("image/jpeg", "jpg");
         if (b.length >= 3 && b[0] == 'I' && b[1] == 'D' && b[2] == '3') return new Detected("audio/mpeg", "mp3");
         if (b.length >= 2 && (b[0] & 0xFF) == 0xFF && (b[1] & 0xE0) == 0xE0) return new Detected("audio/mpeg", "mp3");
         if (b.length >= 12 && b[0] == 'R' && b[1] == 'I' && b[2] == 'F' && b[3] == 'F' && b[8] == 'W' && b[9] == 'A' && b[10] == 'V' && b[11] == 'E') return new Detected("audio/wav", "wav");
+        if (type == MediaType.FILE) return detectFile(declared);
+        return new Detected("application/octet-stream", "bin");
+    }
+    private Detected detectFile(String declared) {
+        String mime = declared == null ? "" : declared.toLowerCase();
+        if (mime.contains("wordprocessingml")) return new Detected("application/vnd.openxmlformats-officedocument.wordprocessingml.document", "docx");
+        if (mime.contains("spreadsheetml")) return new Detected("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "xlsx");
+        if (mime.contains("pdf")) return new Detected("application/pdf", "pdf");
+        if (mime.contains("markdown")) return new Detected("text/markdown; charset=UTF-8", "md");
+        if (mime.contains("text/plain")) return new Detected("text/plain; charset=UTF-8", "txt");
         return new Detected("application/octet-stream", "bin");
     }
     private String sha256(byte[] bytes) { try { return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes)); } catch (NoSuchAlgorithmException e) { throw new IllegalStateException(e); } }

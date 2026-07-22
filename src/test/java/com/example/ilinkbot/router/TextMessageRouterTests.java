@@ -7,6 +7,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.example.ilinkbot.handler.LastReplyVoiceHandler;
+import com.example.ilinkbot.handler.FileGenerationCommandHandler;
 import com.example.ilinkbot.handler.ImageGenerationCommandHandler;
 import com.example.ilinkbot.handler.MessageHandler;
 import com.example.ilinkbot.handler.VoiceReplyCommandHandler;
@@ -18,6 +19,7 @@ import com.example.ilinkbot.intent.SemanticTextIntentType;
 import com.example.ilinkbot.intent.VoiceReplyIntentDetector;
 import com.example.ilinkbot.model.voice.VoiceReplyRequestContext;
 import com.example.ilinkbot.model.image.generation.ImageGenerationResult;
+import com.example.ilinkbot.model.file.FileGenerationResult;
 import com.example.ilinkbot.service.voice.NativeVoiceEchoTestService;
 import org.junit.jupiter.api.Test;
 
@@ -267,6 +269,28 @@ class TextMessageRouterTests {
         TextRouteResult result = router.route("user-1", "我想看一张小狗在海边冲浪的图");
 
         assertThat(result.reply()).isEqualTo("正在生成");
+        verify(messageHandler, never()).handle(org.mockito.ArgumentMatchers.anyString());
+    }
+
+    @Test
+    void semanticFileGenerationSubmitsFileTaskAndSkipsNormalChat() {
+        ImageGenerationCommandHandler imageHandler = mock(ImageGenerationCommandHandler.class);
+        MessageHandler messageHandler = mock(MessageHandler.class);
+        SemanticTextIntentDetector detector = mock(SemanticTextIntentDetector.class);
+        FileGenerationCommandHandler fileHandler = mock(FileGenerationCommandHandler.class);
+        when(detector.detect("帮我制作一份项目周报文档"))
+                .thenReturn(new SemanticTextIntent(SemanticTextIntentType.FILE_GENERATION, "生成项目周报Word文件"));
+        when(fileHandler.handle("user-1", "生成项目周报Word文件"))
+                .thenReturn(new FileGenerationResult(true, "正在准备文件中，请稍等一下。"));
+        TextMessageRouter router = new TextMessageRouter(
+                imageHandler, messageHandler, mock(AudioIntentDetector.class), new VoiceReplyIntentDetector(),
+                mock(VoiceReplyCommandHandler.class), mock(LastReplyVoiceHandler.class),
+                mock(NativeVoiceEchoTestService.class), detector, fileHandler);
+
+        TextRouteResult result = router.route("user-1", "帮我制作一份项目周报文档");
+
+        assertThat(result.reply()).contains("准备文件");
+        verify(fileHandler).handle("user-1", "生成项目周报Word文件");
         verify(messageHandler, never()).handle(org.mockito.ArgumentMatchers.anyString());
     }
 

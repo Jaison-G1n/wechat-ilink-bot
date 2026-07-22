@@ -34,6 +34,14 @@ class LocalMediaStorageServiceTests {
         assertThatThrownBy(() -> new LocalMediaStorageService(small).store(new MediaStorageRequest(new byte[]{1,2}, MediaType.AUDIO, null, Instant.now()))).isInstanceOf(IllegalArgumentException.class);
     }
 
+    @Test void storesGeneratedDocumentInFileDirectory() {
+        LocalMediaStorageService service = service();
+        StoredMedia stored = service.store(new MediaStorageRequest(new byte[]{'P', 'K', 3, 4}, MediaType.FILE,
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document", Instant.parse("2026-07-22T00:00:00Z")));
+        assertThat(stored.relativeStoragePath()).matches("2026-07-22/file/[0-9a-f-]+\\.docx");
+        assertThat(service.exists(stored.relativeStoragePath())).isTrue();
+    }
+
     private LocalMediaStorageService service() { MediaStorageProperties properties = new MediaStorageProperties(); properties.setRootDirectory(directory.toString()); return new LocalMediaStorageService(properties); }
     private byte[] pngBytes() throws Exception { ByteArrayOutputStream output = new ByteArrayOutputStream(); javax.imageio.ImageIO.write(new BufferedImage(2, 3, BufferedImage.TYPE_INT_RGB), "png", output); return output.toByteArray(); }
 }

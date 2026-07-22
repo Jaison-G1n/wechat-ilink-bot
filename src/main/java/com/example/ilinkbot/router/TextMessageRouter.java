@@ -1,6 +1,7 @@
 package com.example.ilinkbot.router;
 
 import com.example.ilinkbot.handler.LastReplyVoiceHandler;
+import com.example.ilinkbot.handler.FileGenerationCommandHandler;
 import com.example.ilinkbot.handler.VoiceReplyCommandHandler;
 import com.example.ilinkbot.handler.ImageGenerationCommandHandler;
 import com.example.ilinkbot.handler.MessageHandler;
@@ -23,7 +24,6 @@ import org.springframework.util.StringUtils;
 
 @Slf4j
 @Component
-@RequiredArgsConstructor
 public class TextMessageRouter {
 
     private static final String AUDIO_PENDING_REPLY = "好呀，下一段语音发来后我会帮你认真听一听。";
@@ -43,6 +43,33 @@ public class TextMessageRouter {
     private final NativeVoiceEchoTestService nativeVoiceEchoTestService;
 
     private final SemanticTextIntentDetector semanticTextIntentDetector;
+
+    private final FileGenerationCommandHandler fileGenerationCommandHandler;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public TextMessageRouter(ImageGenerationCommandHandler imageGenerationCommandHandler, MessageHandler messageHandler,
+            AudioIntentDetector audioIntentDetector, VoiceReplyIntentDetector voiceReplyIntentDetector,
+            VoiceReplyCommandHandler voiceReplyCommandHandler, LastReplyVoiceHandler lastReplyVoiceHandler,
+            NativeVoiceEchoTestService nativeVoiceEchoTestService, SemanticTextIntentDetector semanticTextIntentDetector,
+            FileGenerationCommandHandler fileGenerationCommandHandler) {
+        this.imageGenerationCommandHandler = imageGenerationCommandHandler;
+        this.messageHandler = messageHandler;
+        this.audioIntentDetector = audioIntentDetector;
+        this.voiceReplyIntentDetector = voiceReplyIntentDetector;
+        this.voiceReplyCommandHandler = voiceReplyCommandHandler;
+        this.lastReplyVoiceHandler = lastReplyVoiceHandler;
+        this.nativeVoiceEchoTestService = nativeVoiceEchoTestService;
+        this.semanticTextIntentDetector = semanticTextIntentDetector;
+        this.fileGenerationCommandHandler = fileGenerationCommandHandler;
+    }
+
+    public TextMessageRouter(ImageGenerationCommandHandler imageGenerationCommandHandler, MessageHandler messageHandler,
+            AudioIntentDetector audioIntentDetector, VoiceReplyIntentDetector voiceReplyIntentDetector,
+            VoiceReplyCommandHandler voiceReplyCommandHandler, LastReplyVoiceHandler lastReplyVoiceHandler,
+            NativeVoiceEchoTestService nativeVoiceEchoTestService, SemanticTextIntentDetector semanticTextIntentDetector) {
+        this(imageGenerationCommandHandler, messageHandler, audioIntentDetector, voiceReplyIntentDetector,
+                voiceReplyCommandHandler, lastReplyVoiceHandler, nativeVoiceEchoTestService, semanticTextIntentDetector, null);
+    }
 
     public TextRouteResult route(String userId, String text) {
         return route(userId, text, null, null);
@@ -91,6 +118,11 @@ public class TextMessageRouter {
             return TextRouteResult.handled(result.reply());
         }
 
+        if (fileGenerationCommandHandler != null && fileGenerationCommandHandler.supports(text)) {
+            var result = fileGenerationCommandHandler.handle(userId, text);
+            return TextRouteResult.handled(result.reply());
+        }
+
         TextRouteResult semanticResult = routeBySemanticIntent(userId, text, contextToken, inboundMessageId);
         if (semanticResult.handled()) {
             return semanticResult;
@@ -111,9 +143,16 @@ public class TextMessageRouter {
             case VOICE_REPLY -> routeSemanticVoiceReply(userId, text, intent, contextToken, inboundMessageId);
             case READ_LAST_REPLY -> routeSemanticReadLastReply(userId, text, contextToken, inboundMessageId);
             case IMAGE_GENERATION -> routeSemanticImageGeneration(userId, text, intent);
+            case FILE_GENERATION -> routeSemanticFileGeneration(userId, text, intent);
             case AUDIO_ANALYSIS_PENDING -> routeSemanticAudioPending(userId, text, intent);
             case CHAT, UNKNOWN -> TextRouteResult.ignored();
         };
+    }
+
+    private TextRouteResult routeSemanticFileGeneration(String userId, String text, SemanticTextIntent intent) {
+        if (fileGenerationCommandHandler == null) return TextRouteResult.ignored();
+        var result = fileGenerationCommandHandler.handle(userId, intent.effectiveText(text));
+        return TextRouteResult.handled(result.reply());
     }
 
     private TextRouteResult routeSemanticReadText(String userId, String text, SemanticTextIntent intent, String contextToken, String inboundMessageId) {

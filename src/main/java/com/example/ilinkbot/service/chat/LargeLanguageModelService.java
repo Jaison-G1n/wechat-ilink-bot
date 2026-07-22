@@ -131,6 +131,20 @@ public class LargeLanguageModelService implements ChatService {
         );
     }
 
+    /** 使用普通聊天模型和独立系统提示词生成文件计划，不触发 Spring AI 工具调用。 */
+    @Override
+    public String planFile(String message, String systemPrompt) {
+        return chatWithSystemPrompt(
+                message,
+                properties.getModel(),
+                systemPrompt,
+                properties.getTimeout(),
+                null,
+                null,
+                false
+        );
+    }
+
     private String chatWithSystemPrompt(
             String message,
             String model,

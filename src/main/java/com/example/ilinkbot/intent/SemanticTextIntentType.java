@@ -6,6 +6,7 @@ public enum SemanticTextIntentType {
     VOICE_REPLY,
     READ_LAST_REPLY,
     IMAGE_GENERATION,
+    FILE_GENERATION,
     AUDIO_ANALYSIS_PENDING,
     UNKNOWN
 }

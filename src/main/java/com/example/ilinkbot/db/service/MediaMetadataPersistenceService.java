@@ -27,4 +27,20 @@ public class MediaMetadataPersistenceService {
                 .addValue("width", media.width()).addValue("height", media.height())
                 .addValue("expiresAt", expiresAt == null ? null : expiresAt.toString()));
     }
+
+    /** 保存生成文件的元数据；文件字节仍保存在本地磁盘。 */
+    @Transactional
+    public void saveStoredFile(long messageId, StoredMedia media, String displayFileName) {
+        jdbc.update("""
+                INSERT INTO media_metadata (message_id, media_type, storage_path, mime_type, format, file_extension,
+                    size_bytes, checksum_sha256, original_file_name, display_file_name, status)
+                VALUES (:messageId, :mediaType, :storagePath, :mimeType, :format, :extension,
+                    :sizeBytes, :sha256, :fileName, :fileName, 'STORED')
+                """, new MapSqlParameterSource()
+                .addValue("messageId", messageId).addValue("mediaType", MediaType.FILE.name())
+                .addValue("storagePath", media.relativeStoragePath()).addValue("mimeType", media.mimeType())
+                .addValue("format", media.extension()).addValue("extension", media.extension())
+                .addValue("sizeBytes", media.sizeBytes()).addValue("sha256", media.sha256())
+                .addValue("fileName", displayFileName));
+    }
 }

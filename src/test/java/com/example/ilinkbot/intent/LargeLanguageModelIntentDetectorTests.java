@@ -16,6 +16,13 @@ import org.springframework.web.reactive.function.client.WebClient;
 
 class LargeLanguageModelIntentDetectorTests {
 
+    @Test
+    void parsesFileGenerationIntent() {
+        SemanticTextIntent intent = detector.parseIntent("{\"intent\":\"FILE_GENERATION\",\"text\":\"生成项目周报Word文件\"}");
+        assertThat(intent.type()).isEqualTo(SemanticTextIntentType.FILE_GENERATION);
+        assertThat(intent.text()).isEqualTo("生成项目周报Word文件");
+    }
+
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     private final LargeLanguageModelIntentDetector detector = new LargeLanguageModelIntentDetector(
