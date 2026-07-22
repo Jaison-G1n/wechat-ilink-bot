@@ -55,6 +55,30 @@ class LargeLanguageModelServiceTests {
     }
 
     @Test
+    void filePlanningUsesDedicatedPromptAndReturnsStructuredContent() throws Exception {
+        try (LlmServer server = LlmServer.start(200, 0, successResponse())) {
+            LargeLanguageModelService service = service(server, voiceProperties());
+
+            assertThat(service.planFile("生成周报", "file planning prompt")).isEqualTo("ok");
+
+            JsonNode request = objectMapper.readTree(server.requestBody());
+            assertThat(request.path("messages").get(0).path("content").asText()).isEqualTo("file planning prompt");
+        }
+    }
+
+    @Test
+    void filePlanningHttp400ThrowsInsteadOfReturningChatFallback() throws Exception {
+        try (LlmServer server = LlmServer.start(400, 0, "{}")) {
+            LargeLanguageModelService service = service(server, voiceProperties());
+
+            assertThatThrownBy(() -> service.planFile("生成周报", "file planning prompt"))
+                    .isInstanceOf(LargeLanguageModelException.class)
+                    .extracting("code")
+                    .isEqualTo("FILE_PLAN_PROVIDER_ERROR");
+        }
+    }
+
+    @Test
     void voiceChatUsesItsOwnTimeoutInsteadOfNormalChatTimeout() throws Exception {
         try (LlmServer server = LlmServer.start(200, 200, successResponse())) {
             LargeLanguageModelProperties normalProperties = properties(server);

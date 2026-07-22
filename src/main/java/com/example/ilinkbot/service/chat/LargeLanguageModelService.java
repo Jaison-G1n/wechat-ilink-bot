@@ -21,6 +21,7 @@ import org.springframework.web.reactive.function.client.WebClient;
 import org.springframework.web.reactive.function.client.WebClientRequestException;
 import org.springframework.web.reactive.function.client.WebClientResponseException;
 import reactor.core.publisher.Mono;
+import reactor.util.retry.Retry;
 
 @Slf4j
 @Service
@@ -134,15 +135,55 @@ public class LargeLanguageModelService implements ChatService {
     /** 使用普通聊天模型和独立系统提示词生成文件计划，不触发 Spring AI 工具调用。 */
     @Override
     public String planFile(String message, String systemPrompt) {
-        return chatWithSystemPrompt(
-                message,
-                properties.getModel(),
-                systemPrompt,
-                properties.getTimeout(),
-                null,
-                null,
-                false
-        );
+        if (!StringUtils.hasText(properties.getApiKey())) {
+            throw new LargeLanguageModelException("FILE_PLAN_AUTH_ERROR", "文件规划模型 API Key 未配置");
+        }
+        String model = properties.getModel();
+        long startedAt = System.nanoTime();
+        try {
+            log.info("流程=文件生成 步骤=请求文件规划模型 模型={} 输入字符数={}", model, codePointLength(message));
+            ChatResponse response = webClientBuilder.baseUrl(properties.getBaseUrl()).build().post()
+                    .uri("/chat/completions")
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + properties.getApiKey())
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .accept(MediaType.APPLICATION_JSON)
+                    .bodyValue(buildRequest(model, message, systemPrompt, null, null))
+                    .retrieve()
+                    .bodyToMono(ChatResponse.class)
+                    .timeout(properties.getTimeout())
+                    .retryWhen(Retry.backoff(2, Duration.ofMillis(300))
+                            .maxBackoff(Duration.ofSeconds(2))
+                            .filter(this::isRetryableFilePlanningError)
+                            .doBeforeRetry(signal -> log.warn(
+                                    "流程=文件生成 步骤=重试文件规划模型 模型={} 第{}次重试 原因={}",
+                                    model, signal.totalRetries() + 1, signal.failure().getClass().getSimpleName())))
+                    .block();
+            String reply = extractReply(response);
+            if (!StringUtils.hasText(reply)) {
+                throw new LargeLanguageModelException("FILE_PLAN_EMPTY_RESPONSE", "文件规划模型返回空内容");
+            }
+            log.info("流程=文件生成 步骤=文件规划模型响应完成 模型={} 输出字符数={} 耗时={}ms",
+                    model, codePointLength(reply), elapsedMillis(startedAt));
+            return reply;
+        } catch (LargeLanguageModelException e) {
+            throw e;
+        } catch (RuntimeException e) {
+            log.error("流程=文件生成 步骤=文件规划模型调用失败 模型={} 耗时={}ms",
+                    model, elapsedMillis(startedAt), e);
+            throw new LargeLanguageModelException("FILE_PLAN_PROVIDER_ERROR", "文件规划模型连接失败，请稍后重试", e);
+        }
+    }
+
+    /** 判断文件规划请求失败后是否值得自动重试。 */
+    private boolean isRetryableFilePlanningError(Throwable error) {
+        if (error instanceof WebClientRequestException || hasCause(error, TimeoutException.class)) {
+            return true;
+        }
+        if (error instanceof WebClientResponseException responseError) {
+            int status = responseError.getStatusCode().value();
+            return status == 429 || status >= 500;
+        }
+        return false;
     }
 
     private String chatWithSystemPrompt(
