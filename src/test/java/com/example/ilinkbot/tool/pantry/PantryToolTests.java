@@ -6,10 +6,15 @@ import com.example.ilinkbot.service.pantry.PantryService;
 import com.example.ilinkbot.tool.PantryTool;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import java.util.List;
+import java.util.Arrays;
 import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.ai.chat.model.ToolContext;
+import org.springframework.ai.tool.ToolCallback;
+import org.springframework.ai.tool.method.MethodToolCallbackProvider;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 
@@ -17,126 +22,87 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
 class PantryToolTests {
 
     private final ObjectMapper objectMapper = new ObjectMapper();
-    private final PantryTool tool = new PantryTool(new PantryService(), objectMapper);
+    private final PantryTool tool = new PantryTool(new PantryService());
 
     @Test
-    void definitionsExposeGetAndUpdateOnlyWithStrictSchemas() {
-        List<Map<String, Object>> definitions = tool.definitions();
-        List<String> names = definitions.stream()
-                .map(definition -> cast(definition.get("function")))
-                .map(function -> function.get("name").toString())
-                .toList();
+    void springAiGeneratesBothPantrySchemas() throws Exception {
+        Map<String, ToolCallback> callbacks = callbacks(tool);
 
-        assertThat(names).containsExactly(PantryTool.GET_NAME, PantryTool.UPDATE_NAME);
-        assertThat(names).doesNotContain(
-                "recommend_recipes",
-                "estimate_grocery_cost",
-                "generate_shopping_list",
-                "create_reminder"
-        );
+        assertThat(callbacks).containsOnlyKeys(PantryTool.GET_NAME, PantryTool.UPDATE_NAME);
+        JsonNode getSchema = objectMapper.readTree(callbacks.get(PantryTool.GET_NAME).getToolDefinition().inputSchema());
+        JsonNode updateSchema = objectMapper.readTree(callbacks.get(PantryTool.UPDATE_NAME).getToolDefinition().inputSchema());
 
-        Map<String, Object> getFunction = function(definitions, PantryTool.GET_NAME);
-        Map<String, Object> getParameters = cast(getFunction.get("parameters"));
-        assertThat(getParameters.get("type")).isEqualTo("object");
-        assertThat(cast(getParameters.get("properties"))).isEmpty();
-        assertThat(getParameters).doesNotContainKey("required");
-        assertThat(getParameters.get("additionalProperties")).isEqualTo(false);
-
-        Map<String, Object> updateFunction = function(definitions, PantryTool.UPDATE_NAME);
-        Map<String, Object> updateParameters = cast(updateFunction.get("parameters"));
-        Map<String, Object> updateProperties = cast(updateParameters.get("properties"));
-        Map<String, Object> action = cast(updateProperties.get("action"));
-        assertThat(stringList(updateParameters.get("required"))).containsExactly("action", "name");
-        assertThat(stringList(action.get("enum"))).containsExactly("add", "set", "consume", "remove");
-        assertThat(updateParameters.get("additionalProperties")).isEqualTo(false);
-
-        assertThat(getFunction.get("description").toString())
-                .contains("不推荐菜谱", "不估算价格", "不创建提醒");
-        assertThat(updateFunction.get("description").toString())
+        assertThat(getSchema.path("properties").isEmpty()).isTrue();
+        assertThat(updateSchema.path("properties").has("action")).isTrue();
+        assertThat(updateSchema.path("properties").has("name")).isTrue();
+        assertThat(updateSchema.path("required").toString()).contains("action", "name");
+        assertThat(updateSchema.path("required").toString()).doesNotContain("quantity", "unit");
+        assertThat(updateSchema.path("properties").path("action").path("enum").toString())
+                .contains("add", "set", "consume", "remove");
+        assertThat(callbacks.get(PantryTool.GET_NAME).getToolDefinition().description())
                 .contains("不推荐菜谱", "不估算价格", "不创建提醒");
     }
 
     @Test
-    void executeUpdateParsesArgumentsSerializesResultAndKeepsUsersIsolated(CapturedOutput output) throws Exception {
-        String json = tool.execute(
-                PantryTool.UPDATE_NAME,
+    void springAiCallbacksUpdateAndListInventoryWithTrustedUserContext(CapturedOutput output) throws Exception {
+        Map<String, ToolCallback> callbacks = callbacks(tool);
+        ToolContext userOne = context("user-1");
+        ToolContext userTwo = context("user-2");
+
+        JsonNode update = objectMapper.readTree(callbacks.get(PantryTool.UPDATE_NAME).call(
                 "{\"action\":\"add\",\"name\":\"鸡蛋\",\"quantity\":6,\"unit\":\"个\"}",
-                "user-1"
-        );
-        JsonNode root = objectMapper.readTree(json);
+                userOne
+        ));
+        JsonNode userOneInventory = objectMapper.readTree(callbacks.get(PantryTool.GET_NAME).call("{}", userOne));
+        JsonNode userTwoInventory = objectMapper.readTree(callbacks.get(PantryTool.GET_NAME).call("{}", userTwo));
 
-        assertThat(root.path("success").asBoolean()).isTrue();
-        assertThat(root.path("operation").asText()).isEqualTo("add");
-        assertThat(root.path("updatedItem").path("name").asText()).isEqualTo("鸡蛋");
-        assertThat(root.path("updatedItem").path("quantity").decimalValue()).isEqualByComparingTo("6");
-        assertThat(root.path("updatedItem").path("unit").asText()).isEqualTo("个");
-
-        JsonNode userOneInventory = objectMapper.readTree(tool.execute(PantryTool.GET_NAME, "{}", "user-1"));
-        JsonNode userTwoInventory = objectMapper.readTree(tool.execute(PantryTool.GET_NAME, "{}", "user-2"));
+        assertThat(update.path("success").asBoolean()).isTrue();
+        assertThat(update.path("updatedItem").path("quantity").decimalValue()).isEqualByComparingTo("6");
         assertThat(userOneInventory.path("items")).hasSize(1);
         assertThat(userTwoInventory.path("items")).isEmpty();
-        assertThat(output).contains("Pantry tool execution result tool=update_pantry_item success=true operation=add errorCode=none");
+        assertThat(output).contains("Spring AI pantry tool completed tool=update_pantry_item success=true");
         assertThat(output).doesNotContain("鸡蛋");
-        assertThat(output).doesNotContain("\"quantity\":6");
+        assertThat(output).doesNotContain("user-1");
     }
 
     @Test
-    void executeGetRejectsArgumentsAndReturnsEmptyInventoryForNewUser() throws Exception {
-        JsonNode empty = objectMapper.readTree(tool.execute(PantryTool.GET_NAME, "{}", "user-1"));
-        JsonNode invalid = objectMapper.readTree(tool.execute(PantryTool.GET_NAME, "{\"name\":\"鸡蛋\"}", "user-1"));
+    void missingToolContextReturnsStructuredFailure() throws Exception {
+        ToolCallback update = callbacks(tool).get(PantryTool.UPDATE_NAME);
 
-        assertThat(empty.path("success").asBoolean()).isTrue();
-        assertThat(empty.path("operation").asText()).isEqualTo("list");
-        assertThat(empty.path("items")).isEmpty();
-        assertThat(invalid.path("success").asBoolean()).isFalse();
-        assertThat(invalid.path("errorCode").asText()).isEqualTo("INVALID_TOOL_ARGUMENTS");
-    }
-
-    @Test
-    void executeRejectsMalformedJsonUnknownPropertiesAndMissingUser() throws Exception {
-        JsonNode malformed = objectMapper.readTree(tool.execute(PantryTool.UPDATE_NAME, "{", "user-1"));
-        JsonNode unknownProperty = objectMapper.readTree(tool.execute(
-                PantryTool.UPDATE_NAME,
-                "{\"action\":\"add\",\"name\":\"鸡蛋\",\"quantity\":1,\"unit\":\"个\",\"extra\":true}",
-                "user-1"
-        ));
-        JsonNode missingUser = objectMapper.readTree(tool.execute(
-                PantryTool.UPDATE_NAME,
+        JsonNode result = objectMapper.readTree(update.call(
                 "{\"action\":\"add\",\"name\":\"鸡蛋\",\"quantity\":1,\"unit\":\"个\"}",
-                null
+                new ToolContext(Map.of("requestId", "request-1"))
         ));
 
-        assertThat(malformed.path("success").asBoolean()).isFalse();
-        assertThat(malformed.path("errorCode").asText()).isEqualTo("INVALID_TOOL_ARGUMENTS");
-        assertThat(unknownProperty.path("errorCode").asText()).isEqualTo("INVALID_TOOL_ARGUMENTS");
-        assertThat(missingUser.path("errorCode").asText()).isEqualTo("PANTRY_INTERNAL_ERROR");
+        assertThat(result.path("success").asBoolean()).isFalse();
+        assertThat(result.path("errorCode").asText()).isEqualTo("PANTRY_INTERNAL_ERROR");
     }
 
     @Test
-    void supportsOnlyPantryToolNames() {
-        assertThat(tool.supports(PantryTool.GET_NAME)).isTrue();
-        assertThat(tool.supports(PantryTool.UPDATE_NAME)).isTrue();
-        assertThat(tool.supports("get_weather")).isFalse();
-        assertThat(tool.supports("recommend_recipes")).isFalse();
-        assertThat(tool.supports("estimate_grocery_cost")).isFalse();
-        assertThat(tool.supports("create_reminder")).isFalse();
+    void serviceValidationStillRejectsInvalidConditionalArguments() throws Exception {
+        ToolCallback update = callbacks(tool).get(PantryTool.UPDATE_NAME);
+
+        JsonNode result = objectMapper.readTree(update.call(
+                "{\"action\":\"consume\",\"name\":\"鸡蛋\"}",
+                context("user-1")
+        ));
+
+        assertThat(result.path("success").asBoolean()).isFalse();
+        assertThat(result.path("errorCode").asText()).isEqualTo("INVALID_QUANTITY");
     }
 
-    @SuppressWarnings("unchecked")
-    private Map<String, Object> cast(Object value) {
-        return (Map<String, Object>) value;
+    private Map<String, ToolCallback> callbacks(PantryTool pantryTool) {
+        return Arrays.stream(MethodToolCallbackProvider.builder()
+                        .toolObjects(pantryTool)
+                        .build()
+                        .getToolCallbacks())
+                .collect(Collectors.toMap(
+                        callback -> callback.getToolDefinition().name(),
+                        Function.identity()
+                ));
     }
 
-    private Map<String, Object> function(List<Map<String, Object>> definitions, String name) {
-        return definitions.stream()
-                .map(definition -> cast(definition.get("function")))
-                .filter(function -> name.equals(function.get("name")))
-                .findFirst()
-                .orElseThrow();
-    }
-
-    @SuppressWarnings("unchecked")
-    private List<String> stringList(Object value) {
-        return (List<String>) value;
+    private ToolContext context(String userId) {
+        return new ToolContext(Map.of("userId", userId));
     }
 }

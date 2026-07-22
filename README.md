@@ -7,6 +7,7 @@ Spring Boot + wechat-ilink-sdk + 阿里云百炼大模型的微信 AI 机器人�
 - Java 21
 - Spring Boot
 - Maven
+- Spring AI 2.0.0
 - SQLite
 - wechat-ilink-sdk 2.3.3
 - 百炼 OpenAI 兼容 Chat Completions
@@ -23,12 +24,11 @@ Spring Boot + wechat-ilink-sdk + 阿里云百炼大模型的微信 AI 机器人�
   -> iLink SDK
   -> WechatBotService
   -> TextMessageRouter
-  -> ToolCallingChatService
-  -> LargeLanguageModelService 发起带冰箱库存工具定义的第一轮请求
-  -> 模型无 tool_calls：直接返回 content
-  -> 模型返回 get_pantry_items / update_pantry_item：PantryTool -> PantryService 内存库存
-  -> 工具结果作为 role=tool 消息回传 LargeLanguageModelService
-  -> 模型生成最终中文回复
+  -> AgentChatService 加载最近会话并设置 ToolContext
+  -> Spring AI ChatClient 自动注册 @Tool、生成 Schema 并执行工具调用循环
+  -> get_weather：WeatherTool -> WeatherService -> QWeatherClient -> 和风天气 REST API
+  -> get_pantry_items / update_pantry_item：PantryTool -> PantryService 内存库存
+  -> Spring AI 将工具结果回传模型并生成最终中文回复
   -> sendText()
 ```
 
@@ -128,9 +128,9 @@ src/main/java/com/example/ilinkbot
 |   |-- audio
 |   |   `-- AudioMessageService.java
 |   |-- chat
+|   |   |-- AgentChatService.java
 |   |   |-- ChatService.java
-|   |   |-- LargeLanguageModelService.java
-|   |   `-- ToolCallingChatService.java
+|   |   `-- LargeLanguageModelService.java
 |   |-- conversation
 |   |   `-- FollowUpConversationService.java
 |   |-- image
@@ -140,6 +140,8 @@ src/main/java/com/example/ilinkbot
 |   |   `-- impl/VisionModelService.java
 |   |-- pantry
 |   |   `-- PantryService.java
+|   |-- weather
+|   |   `-- WeatherService.java
 |   |-- voice
 |   |   |-- VoiceReplyService.java
 |   |   |-- TextToSpeechService.java
@@ -156,9 +158,11 @@ src/main/java/com/example/ilinkbot
 |   |-- AudioModelClient.java
 |   |-- TextToSpeechModelClient.java
 |   |-- VisionModelClient.java
-|   `-- ImageGenerationModelClient.java
+|   |-- ImageGenerationModelClient.java
+|   `-- weather/QWeatherClient.java
 |-- tool
-|   `-- pantry/PantryTool.java
+|   |-- WeatherTool.java
+|   `-- PantryTool.java
 |-- config
 |   |-- AudioAsyncConfig.java
 |   |-- AudioProperties.java
@@ -166,11 +170,13 @@ src/main/java/com/example/ilinkbot
 |   |-- ImageGenerationAsyncConfig.java
 |   |-- JacksonConfig.java
 |   |-- LargeLanguageModelProperties.java
+|   |-- SpringAiChatConfig.java
 |   |-- TextToSpeechProperties.java
 |   |-- VisionModelProperties.java
 |   |-- VoiceReplyAsyncConfig.java
 |   |-- VoiceReplyProperties.java
 |   |-- ImageGenerationModelProperties.java
+|   |-- WeatherProperties.java
 |   `-- WebClientConfig.java
 |-- model
 |   |-- audio              # 语音下载、识别、转码与 TTS 数据
@@ -179,6 +185,7 @@ src/main/java/com/example/ilinkbot
 |   |   |-- 图片下载、视觉分析数据
 |   |   `-- generation     # 文生图任务与结果
 |   |-- pantry             # 冰箱库存工具请求与统一结果
+|   |-- weather            # 天气工具请求与统一结果
 |   `-- multimodal         # 视觉/音频模型请求结构
 |-- model/voice            # 语音回复、TTS 与微信语音交付数据
 |-- db
@@ -193,6 +200,10 @@ src/main/java/com/example/ilinkbot
 DASHSCOPE_API_KEY=你的百炼 API Key
 DASHSCOPE_BASE_URL=https://你的WorkspaceId.cn-beijing.maas.aliyuncs.com/compatible-mode/v1
 DASHSCOPE_WORKSPACE_HOST=https://你的WorkspaceId.cn-beijing.maas.aliyuncs.com
+
+QWEATHER_API_HOST=
+QWEATHER_API_KEY=
+QWEATHER_TIMEOUT=10s
 
 FOLLOW_UP_CONTEXT_TTL=10m
 
@@ -226,16 +237,20 @@ VOICE_REPLY_LLM_RETRY_ENABLED=false
 
 ## 主要模型配置
 
-普通聊天在 `application.yml` 的 `llm` 下配置：
+普通聊天的业务配置仍在 `application.yml` 的 `llm` 下维护；Spring AI OpenAI 适配器复用同一组环境变量：
 
 ```yaml
 llm:
   api-key: ${DASHSCOPE_API_KEY:}
   base-url: ${DASHSCOPE_BASE_URL:https://dashscope.aliyuncs.com/compatible-mode/v1}
-  model: qwen3.7-plus
+  model: ${LLM_MODEL:qwen3.7-plus}
+
+spring.ai.openai.chat:
+  base-url: ${DASHSCOPE_BASE_URL:https://dashscope.aliyuncs.com/compatible-mode/v1}
+  model: ${LLM_MODEL:qwen3.7-plus}
 ```
 
-类名保持通用：普通文本入口依赖 `ToolCallingChatService`，实际模型 HTTP 调用仍由 `LargeLanguageModelService` 负责；语音回复继续通过 `ChatService.voiceChat` 使用独立语音文本配置。以后要换模型厂商，优先改实现或配置，不需要改 `WechatBotService`。
+普通文本入口依赖 `AgentChatService`，由 Spring AI `ChatClient` 负责普通聊天和工具调用。语音回复继续通过 `ChatService.voiceChat` 使用独立语音文本配置和现有 HTTP 调用，避免普通 Agent 重构影响 TTS 链路。
 
 视觉和语音配置分别在 `vision.model`、`audio.model` 下。类名也保持通用：`VisionModelClient`、`VisionModelService`、`AudioModelClient`。
 
@@ -244,10 +259,46 @@ llm:
 | 场景 | 模型或配置 |
 | --- | --- |
 | 普通文字聊天 | `llm.model`，默认 `qwen3.7-plus` |
+| 天气 Function Calling | `llm.model` 负责工具选择和最终回答，`QWEATHER_*` 提供事实天气数据 |
 | 语义意图识别 | `intent.model.model`，默认 `qwen-turbo` |
 | 语音回复文本 | `voice-reply.llm.model`，默认 `qwen3.5-flash-2026-02-23` |
 | 语音合成 | `TTS_MODEL`，默认 `qwen3-tts-instruct-flash-2026-01-26` |
 | 图片理解、音频理解、文生图 | 分别使用 `vision.model`、`audio.model`、`image-generation.model` |
+
+## 天气 Function Calling
+
+天气工具为 `get_weather`。`WeatherTool` 使用 Spring AI `@Tool` 声明能力，参数 Schema 由 Spring AI 根据方法参数自动生成；是否调用工具由模型根据用户自然语言和工具描述决定。
+
+普通文本请求会读取同一用户最近 `20` 条发送成功或接收成功的文本消息（约 `10` 轮），因此可以理解“那边天气怎么样”“明天呢”“换成上海”等连续表达。当前入站消息会从历史中排除后再追加一次，避免重复发送给模型；历史查询异常时降级为无上下文聊天，不影响基本回复能力。
+
+工具参数：
+
+```json
+{
+  "location": "南京",
+  "date": "2026-07-23"
+}
+```
+
+`location` 必填，可以是城市、区县或地点名称；`date` 可选，格式为 `YYYY-MM-DD`，省略时按查询地点当地日期查询今天。工具只返回天气事实数据，不直接生成“建议带伞”等聊天话术，最终表达仍由普通聊天模型生成。
+
+和风天气配置：
+
+```properties
+QWEATHER_API_HOST=和风天气控制台提供的专属 API Host
+QWEATHER_API_KEY=你的和风天气 API Key
+QWEATHER_TIMEOUT=10s
+```
+
+`QWeatherClient` 调用：
+
+```text
+GET /geo/v2/city/lookup
+GET /v7/weather/now
+GET /v7/weather/7d
+```
+
+API Key 只放在 `X-QW-Api-Key` 请求头，不会拼进 URL，也不会写入日志。天气查询失败时会返回结构化错误码，例如 `INVALID_LOCATION`、`INVALID_DATE`、`LOCATION_NOT_FOUND`、`DATE_OUT_OF_RANGE`、`WEATHER_API_TIMEOUT`、`WEATHER_API_ERROR`。
 
 ## PantryTool 冰箱库存工具
 
@@ -284,7 +335,7 @@ update_pantry_item
 
 食材名称会 trim、合并连续空白，并统一英文大小写；不会擅自把“番茄”和“西红柿”、“土豆”和“马铃薯”当成同一个食材。单位不会自动换算，`500克` 和 `1斤` 不会自动合并。
 
-库存按当前微信用户标识隔离。`userId` 由 `ToolCallingChatService` 在工具执行时传入，不出现在工具 JSON Schema 中，也不会交给模型填写。
+库存按当前微信用户标识隔离。`userId` 由 `AgentChatService` 放入 Spring AI `ToolContext`，不会出现在工具 JSON Schema 中，也不会交给模型填写。
 
 当前使用线程安全内存存储：
 
@@ -297,11 +348,11 @@ ConcurrentHashMap<userId, ConcurrentHashMap<normalizedItemName, PantryItem>>
 测试方式：
 
 ```powershell
-.\mvnw.cmd "-Dtest=PantryServiceTests,PantryToolTests,ToolCallingChatServiceTests" test
+.\mvnw.cmd "-Dtest=PantryServiceTests,PantryToolTests,AgentChatServiceTests" test
 .\mvnw.cmd clean test
 ```
 
-未来四工具合并后的协同方式应由模型和 `ToolCallingChatService` 调度，工具之间不直接互相注入。建议流程：
+未来四工具合并后的协同方式由 Spring AI `ChatClient` 和模型调度，工具之间不直接互相注入。建议流程：
 
 ```text
 用户提出晚餐规划需求
@@ -465,9 +516,10 @@ Windows 上若命令不可用，应把 FFmpeg 的 `bin` 目录加入 `PATH`，�
 
 1. 先做规则预处理，命中明确生图命令或强意图时直接路由到文生图模型。
 2. 没命中明确命令时，先检查 `FollowUpConversationService` 中待确认的跨模态建议；“是 / 1 / 2 / 不用”会消费或取消上一条建议。
-3. 没有待确认动作时，普通文本进入 `ToolCallingChatService`。
+3. 没有待确认动作时，普通文本进入 `AgentChatService`，由 Spring AI 决定是否调用工具。
 4. 语音转写文本也复用这个路由，避免语音链路重复写一套判断。
 5. 图片消息本身走图片理解链路；图片附带文字时直接按文字要求执行，纯图片会提出后续建议。
+6. 不新增 `WeatherIntentDetector`；天气是否触发 `get_weather` 由模型基于工具定义判断。
 
 生图支持明确前缀，例如：
 
@@ -514,7 +566,7 @@ Flyway 负责初始化表结构。当前用于保存用户、消息、模型调�
 
 测试环境会关闭微信自动启动和真实模型调用。模型客户端测试使用本地模拟服务，不会消耗真实百炼额度。
 
-当前工作区基线为 `219` 个测试。提交前至少执行一次完整测试；真实 FFmpeg/FFprobe 转码和微信账号的 MP3、原生视频展示仍需在目标环境人工验证。
+当前工作区为 `236` 个测试。提交前至少执行一次完整测试；真实 FFmpeg/FFprobe 转码和微信账号的 MP3、原生视频展示仍需在目标环境人工验证。
 
 ## 后续扩展
 
@@ -535,12 +587,12 @@ voice-reply:
 
 该调用仍使用 OpenAI-compatible `POST /chat/completions`。语音请求会在 JSON 顶层发送 `enable_thinking: false`，并使用 `max_tokens` 传递输出上限；只读取响应的 `choices[0].message.content`，不会朗读 `reasoning_content`。语音文本模型失败时只发送一次文字提示，不会进入文本清洗、TTS、FFmpeg、MP3 或视频确认流程。
 
-普通文本 Function Calling：
+普通文本 Agent：
 
 ```text
-ToolCallingChatService
-  -> LargeLanguageModelService
-  -> PantryTool
+AgentChatService
+  -> Spring AI ChatClient
+  -> @Tool WeatherTool / PantryTool
 ```
 
 视觉理解抽象：
@@ -550,4 +602,4 @@ VisionService
   `-- VisionModelService
 ```
 
-后续接 OpenAI、OpenClaw 或多 Agent 调度时，推荐新增实现或调度层，微信接入层 `WechatBotService` 不需要跟着重构。
+详细结构图、调用时序、实现边界和队友接入规范见 [`docs/spring-ai-agent-architecture.md`](docs/spring-ai-agent-architecture.md)。后续增加 RecipeTool、GroceryTool、ReminderTool 时使用 Spring AI `@Tool`，不要重新引入手写 Schema、名称分发或模型调用循环。

@@ -17,7 +17,7 @@ import com.example.ilinkbot.intent.SemanticTextIntentType;
 import com.example.ilinkbot.intent.VoiceReplyIntentDetector;
 import com.example.ilinkbot.model.image.generation.ImageGenerationResult;
 import com.example.ilinkbot.model.voice.VoiceReplyRequestContext;
-import com.example.ilinkbot.service.chat.ToolCallingChatService;
+import com.example.ilinkbot.service.chat.AgentChatService;
 import com.example.ilinkbot.service.conversation.FollowUpConversationService;
 import com.example.ilinkbot.service.voice.NativeVoiceEchoTestService;
 import java.time.Duration;
@@ -29,7 +29,7 @@ class TextMessageRouterTests {
     @Test
     void imageGenerationCommandSkipsChatHandler() {
         ImageGenerationCommandHandler imageHandler = mock(ImageGenerationCommandHandler.class);
-        ToolCallingChatService chatService = mock(ToolCallingChatService.class);
+        AgentChatService chatService = mock(AgentChatService.class);
         AudioIntentDetector audioIntentDetector = mock(AudioIntentDetector.class);
         TextMessageRouter router = router(imageHandler, chatService, audioIntentDetector);
         when(imageHandler.supports("user-1", "生图：一只猫")).thenReturn(true);
@@ -50,7 +50,7 @@ class TextMessageRouterTests {
     @Test
     void normalTextUsesChatHandler() {
         ImageGenerationCommandHandler imageHandler = mock(ImageGenerationCommandHandler.class);
-        ToolCallingChatService chatService = mock(ToolCallingChatService.class);
+        AgentChatService chatService = mock(AgentChatService.class);
         AudioIntentDetector audioIntentDetector = mock(AudioIntentDetector.class);
         TextMessageRouter router = router(imageHandler, chatService, audioIntentDetector);
         when(imageHandler.supports("user-1", "你好")).thenReturn(false);
@@ -65,7 +65,7 @@ class TextMessageRouterTests {
     @Test
     void confirmedFollowUpRunsBeforeSemanticIntentAndNormalChat() {
         ImageGenerationCommandHandler imageHandler = mock(ImageGenerationCommandHandler.class);
-        ToolCallingChatService chatService = mock(ToolCallingChatService.class);
+        AgentChatService chatService = mock(AgentChatService.class);
         AudioIntentDetector audioIntentDetector = mock(AudioIntentDetector.class);
         SemanticTextIntentDetector semanticTextIntentDetector = mock(SemanticTextIntentDetector.class);
         FollowUpConversationService followUpService = new FollowUpConversationService(Duration.ofMinutes(10));
@@ -101,7 +101,7 @@ class TextMessageRouterTests {
 
     @Test
     void contextualVideoWantReplyNeverFallsThroughToNormalChat() {
-        ToolCallingChatService chatService = mock(ToolCallingChatService.class);
+        AgentChatService chatService = mock(AgentChatService.class);
         SemanticTextIntentDetector semanticTextIntentDetector = mock(SemanticTextIntentDetector.class);
         FollowUpConversationService followUpService = new FollowUpConversationService(Duration.ofMinutes(10));
         followUpService.register(
@@ -142,7 +142,7 @@ class TextMessageRouterTests {
     @Test
     void pendingAudioTextCommandSkipsChatHandler() {
         ImageGenerationCommandHandler imageHandler = mock(ImageGenerationCommandHandler.class);
-        ToolCallingChatService chatService = mock(ToolCallingChatService.class);
+        AgentChatService chatService = mock(AgentChatService.class);
         AudioIntentDetector audioIntentDetector = mock(AudioIntentDetector.class);
         TextMessageRouter router = router(imageHandler, chatService, audioIntentDetector);
         when(audioIntentDetector.registerPendingIfNeeded("user-1", "评价我下一段唱歌")).thenReturn(true);
@@ -157,7 +157,7 @@ class TextMessageRouterTests {
     @Test
     void voiceReplyCommandSkipsNormalChatAndImageGeneration() {
         ImageGenerationCommandHandler imageHandler = mock(ImageGenerationCommandHandler.class);
-        ToolCallingChatService chatService = mock(ToolCallingChatService.class);
+        AgentChatService chatService = mock(AgentChatService.class);
         AudioIntentDetector audioIntentDetector = mock(AudioIntentDetector.class);
         VoiceReplyCommandHandler voiceHandler = mock(VoiceReplyCommandHandler.class);
         LastReplyVoiceHandler lastReplyVoiceHandler = mock(LastReplyVoiceHandler.class);
@@ -194,7 +194,7 @@ class TextMessageRouterTests {
         VoiceReplyCommandHandler voiceHandler = mock(VoiceReplyCommandHandler.class);
         TextMessageRouter router = new TextMessageRouter(
                 mock(ImageGenerationCommandHandler.class),
-                mock(ToolCallingChatService.class),
+                mock(AgentChatService.class),
                 mock(AudioIntentDetector.class),
                 new VoiceReplyIntentDetector(),
                 voiceHandler,
@@ -219,7 +219,7 @@ class TextMessageRouterTests {
     @Test
     void bareVoiceReplyCommandMakesTheNextMessageItsQuestion() {
         ImageGenerationCommandHandler imageHandler = mock(ImageGenerationCommandHandler.class);
-        ToolCallingChatService chatService = mock(ToolCallingChatService.class);
+        AgentChatService chatService = mock(AgentChatService.class);
         VoiceReplyCommandHandler voiceHandler = mock(VoiceReplyCommandHandler.class);
         TextMessageRouter router = new TextMessageRouter(
                 imageHandler,
@@ -257,7 +257,7 @@ class TextMessageRouterTests {
         VoiceReplyCommandHandler voiceHandler = mock(VoiceReplyCommandHandler.class);
         TextMessageRouter router = new TextMessageRouter(
                 mock(ImageGenerationCommandHandler.class),
-                mock(ToolCallingChatService.class),
+                mock(AgentChatService.class),
                 mock(AudioIntentDetector.class),
                 new VoiceReplyIntentDetector(),
                 voiceHandler,
@@ -278,7 +278,7 @@ class TextMessageRouterTests {
 
     @Test
     void unavailableVoiceFeatureDoesNotCaptureTheNextNormalMessage() {
-        ToolCallingChatService chatService = mock(ToolCallingChatService.class);
+        AgentChatService chatService = mock(AgentChatService.class);
         VoiceReplyCommandHandler voiceHandler = mock(VoiceReplyCommandHandler.class);
         TextMessageRouter router = new TextMessageRouter(
                 mock(ImageGenerationCommandHandler.class),
@@ -304,7 +304,7 @@ class TextMessageRouterTests {
     @Test
     void readTextVoiceCommandSkipsSemanticIntentAndNormalChat() {
         ImageGenerationCommandHandler imageHandler = mock(ImageGenerationCommandHandler.class);
-        ToolCallingChatService chatService = mock(ToolCallingChatService.class);
+        AgentChatService chatService = mock(AgentChatService.class);
         AudioIntentDetector audioIntentDetector = mock(AudioIntentDetector.class);
         VoiceReplyCommandHandler voiceHandler = mock(VoiceReplyCommandHandler.class);
         SemanticTextIntentDetector semanticTextIntentDetector = mock(SemanticTextIntentDetector.class);
@@ -336,7 +336,7 @@ class TextMessageRouterTests {
     @Test
     void giveMeReadAloudCommandSkipsSemanticIntentAndNormalChat() {
         ImageGenerationCommandHandler imageHandler = mock(ImageGenerationCommandHandler.class);
-        ToolCallingChatService chatService = mock(ToolCallingChatService.class);
+        AgentChatService chatService = mock(AgentChatService.class);
         AudioIntentDetector audioIntentDetector = mock(AudioIntentDetector.class);
         VoiceReplyCommandHandler voiceHandler = mock(VoiceReplyCommandHandler.class);
         SemanticTextIntentDetector semanticTextIntentDetector = mock(SemanticTextIntentDetector.class);
@@ -366,7 +366,7 @@ class TextMessageRouterTests {
     @Test
     void voiceConceptQuestionUsesNormalChat() {
         ImageGenerationCommandHandler imageHandler = mock(ImageGenerationCommandHandler.class);
-        ToolCallingChatService chatService = mock(ToolCallingChatService.class);
+        AgentChatService chatService = mock(AgentChatService.class);
         AudioIntentDetector audioIntentDetector = mock(AudioIntentDetector.class);
         TextMessageRouter router = router(imageHandler, chatService, audioIntentDetector);
         when(chatService.chat("user-1", "语音识别是什么", null)).thenReturn("这是一个概念");
@@ -380,7 +380,7 @@ class TextMessageRouterTests {
     @Test
     void semanticVoiceReplySkipsNormalChatWhenRulesMiss() {
         ImageGenerationCommandHandler imageHandler = mock(ImageGenerationCommandHandler.class);
-        ToolCallingChatService chatService = mock(ToolCallingChatService.class);
+        AgentChatService chatService = mock(AgentChatService.class);
         AudioIntentDetector audioIntentDetector = mock(AudioIntentDetector.class);
         VoiceReplyCommandHandler voiceHandler = mock(VoiceReplyCommandHandler.class);
         SemanticTextIntentDetector semanticTextIntentDetector = mock(SemanticTextIntentDetector.class);
@@ -410,7 +410,7 @@ class TextMessageRouterTests {
     @Test
     void semanticReadTextSkipsVoiceAnswerGenerationWhenRulesMiss() {
         ImageGenerationCommandHandler imageHandler = mock(ImageGenerationCommandHandler.class);
-        ToolCallingChatService chatService = mock(ToolCallingChatService.class);
+        AgentChatService chatService = mock(AgentChatService.class);
         AudioIntentDetector audioIntentDetector = mock(AudioIntentDetector.class);
         VoiceReplyCommandHandler voiceHandler = mock(VoiceReplyCommandHandler.class);
         SemanticTextIntentDetector semanticTextIntentDetector = mock(SemanticTextIntentDetector.class);
@@ -441,7 +441,7 @@ class TextMessageRouterTests {
     @Test
     void semanticImageGenerationSkipsNormalChatWhenRulesMiss() {
         ImageGenerationCommandHandler imageHandler = mock(ImageGenerationCommandHandler.class);
-        ToolCallingChatService chatService = mock(ToolCallingChatService.class);
+        AgentChatService chatService = mock(AgentChatService.class);
         AudioIntentDetector audioIntentDetector = mock(AudioIntentDetector.class);
         SemanticTextIntentDetector semanticTextIntentDetector = mock(SemanticTextIntentDetector.class);
         when(semanticTextIntentDetector.detect("我想看一张小狗在海边冲浪的图"))
@@ -469,7 +469,7 @@ class TextMessageRouterTests {
     @Test
     void nativeVoiceEchoCommandStartsTest() {
         ImageGenerationCommandHandler imageHandler = mock(ImageGenerationCommandHandler.class);
-        ToolCallingChatService chatService = mock(ToolCallingChatService.class);
+        AgentChatService chatService = mock(AgentChatService.class);
         AudioIntentDetector audioIntentDetector = mock(AudioIntentDetector.class);
         NativeVoiceEchoTestService echoTestService = mock(NativeVoiceEchoTestService.class);
         when(echoTestService.isStartCommand("测试语音气泡")).thenReturn(true);
@@ -493,7 +493,7 @@ class TextMessageRouterTests {
 
     private TextMessageRouter router(
             ImageGenerationCommandHandler imageHandler,
-            ToolCallingChatService chatService,
+            AgentChatService chatService,
             AudioIntentDetector audioIntentDetector
     ) {
         return new TextMessageRouter(

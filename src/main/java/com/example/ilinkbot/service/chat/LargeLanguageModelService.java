@@ -123,7 +123,7 @@ public class LargeLanguageModelService implements ChatService {
         }
     }
 
-    ChatResponse complete(ChatRequest request, Duration timeout, boolean voiceReply) {
+    private ChatResponse complete(ChatRequest request, Duration timeout, boolean voiceReply) {
         if (!StringUtils.hasText(properties.getApiKey())) {
             if (voiceReply) {
                 throw new LargeLanguageModelException("LLM_AUTH_ERROR", "LLM API key is not configured");

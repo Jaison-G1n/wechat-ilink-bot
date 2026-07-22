@@ -13,7 +13,7 @@ import com.example.ilinkbot.intent.VoiceReplyIntentDetector;
 import com.example.ilinkbot.intent.VoiceReplyRequestType;
 import com.example.ilinkbot.model.voice.VoiceReplyRequestContext;
 import com.example.ilinkbot.model.image.generation.ImageGenerationResult;
-import com.example.ilinkbot.service.chat.ToolCallingChatService;
+import com.example.ilinkbot.service.chat.AgentChatService;
 import com.example.ilinkbot.service.conversation.FollowUpConversationService;
 import com.example.ilinkbot.service.voice.NativeVoiceEchoTestService;
 import com.example.ilinkbot.service.voice.VoiceReplyService;
@@ -39,7 +39,7 @@ public class TextMessageRouter {
 
     private final ImageGenerationCommandHandler imageGenerationCommandHandler;
 
-    private final ToolCallingChatService toolCallingChatService;
+    private final AgentChatService agentChatService;
 
     private final AudioIntentDetector audioIntentDetector;
 
@@ -60,7 +60,7 @@ public class TextMessageRouter {
     @Autowired
     public TextMessageRouter(
             ImageGenerationCommandHandler imageGenerationCommandHandler,
-            ToolCallingChatService toolCallingChatService,
+            AgentChatService agentChatService,
             AudioIntentDetector audioIntentDetector,
             VoiceReplyIntentDetector voiceReplyIntentDetector,
             VoiceReplyCommandHandler voiceReplyCommandHandler,
@@ -70,7 +70,7 @@ public class TextMessageRouter {
             FollowUpConversationService followUpConversationService
     ) {
         this.imageGenerationCommandHandler = imageGenerationCommandHandler;
-        this.toolCallingChatService = toolCallingChatService;
+        this.agentChatService = agentChatService;
         this.audioIntentDetector = audioIntentDetector;
         this.voiceReplyIntentDetector = voiceReplyIntentDetector;
         this.voiceReplyCommandHandler = voiceReplyCommandHandler;
@@ -82,7 +82,7 @@ public class TextMessageRouter {
 
     public TextMessageRouter(
             ImageGenerationCommandHandler imageGenerationCommandHandler,
-            ToolCallingChatService toolCallingChatService,
+            AgentChatService agentChatService,
             AudioIntentDetector audioIntentDetector,
             VoiceReplyIntentDetector voiceReplyIntentDetector,
             VoiceReplyCommandHandler voiceReplyCommandHandler,
@@ -92,7 +92,7 @@ public class TextMessageRouter {
     ) {
         this(
                 imageGenerationCommandHandler,
-                toolCallingChatService,
+                agentChatService,
                 audioIntentDetector,
                 voiceReplyIntentDetector,
                 voiceReplyCommandHandler,
@@ -183,7 +183,7 @@ public class TextMessageRouter {
             return semanticResult;
         }
 
-        String reply = toolCallingChatService.chat(userId, text, inboundMessageId);
+        String reply = agentChatService.chat(userId, text, inboundMessageId);
         return TextRouteResult.handled(reply);
     }
 
