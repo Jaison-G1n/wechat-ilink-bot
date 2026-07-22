@@ -121,6 +121,9 @@ public class TextToSpeechModelClient {
         input.put("text", text);
         input.put("voice", properties.getModel().getVoiceId());
         input.put("stream", false);
+        ObjectNode parameters = root.putObject("parameters");
+        parameters.put("format", properties.getModel().getPreferredFormat());
+        parameters.put("sample_rate", properties.getModel().getPreferredSampleRate());
         return root;
     }
 

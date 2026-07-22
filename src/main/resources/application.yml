@@ -14,6 +14,19 @@ spring:
   flyway:
     enabled: true
     locations: classpath:db/migration
+  ai:
+    openai:
+      api-key: sk-ws-H.EDXMPYY.3fCX.MEQCIBFcZ-K8cKySFy39vzNrpHxKGrLK9n1RlbIUX3C4bS9qAiB08rTdPz81P5L9GMF3Smn-oHna7LXn_YASXKREoxCakQ
+      base-url: https://dashscope.aliyuncs.com/compatible-mode
+      chat:
+        options:
+          model: qwen3.7-plus
+          temperature: 0.7
+
+weather:
+  qweather:
+    api-key: fa184e30f58a4e94a4687f08ea6ae5fc
+    base-url: https://m773jt4ht7.re.qweatherapi.com
 
 server:
   port: 8080
@@ -237,3 +250,4 @@ image-generation:
       - "生成图片："
       - "生成图片:"
       - "/draw "
+

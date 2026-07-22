@@ -45,6 +45,7 @@ public class ExternalProcessAudioTranscodeService implements AudioTranscodeServi
                     "-i", input.toString(),
                     "-vn",
                     "-ac", "1",
+                    "-ar", "44100",
                     "-ar", String.valueOf(properties.getTranscode().getOutputSampleRate()),
                     "-c:a", "pcm_s16le",
                     output.toString()
@@ -124,6 +125,7 @@ public class ExternalProcessAudioTranscodeService implements AudioTranscodeServi
                     "-i", input.toString(),
                     "-vn",
                     "-ac", "1",
+                    "-ar", "44100",
                     "-b:a", "96k",
                     "-f", "mp3",
                     output.toString()
