@@ -18,6 +18,7 @@ import com.example.ilinkbot.model.chat.ChatResponse;
 import com.example.ilinkbot.model.chat.Choice;
 import com.example.ilinkbot.service.pantry.PantryService;
 import com.example.ilinkbot.tool.PantryTool;
+import com.example.ilinkbot.tool.WeatherTool;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Duration;
 import java.util.LinkedHashMap;
@@ -85,8 +86,19 @@ class ToolCallingChatServiceTests {
         properties.setSystemPrompt("You are the normal chat assistant.");
         properties.setTimeout(Duration.ofSeconds(1));
         return new ToolCallingChatService(
-                llm, properties, pantryTool, objectMapper, mock(ChatMessagePersistenceService.class)
+                llm,
+                properties,
+                weatherTool(),
+                pantryTool,
+                objectMapper,
+                mock(ChatMessagePersistenceService.class)
         );
+    }
+
+    private WeatherTool weatherTool() {
+        WeatherTool weatherTool = mock(WeatherTool.class);
+        when(weatherTool.definitions()).thenReturn(List.of());
+        return weatherTool;
     }
 
     private PantryTool pantryTool() {

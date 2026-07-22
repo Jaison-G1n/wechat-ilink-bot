@@ -97,6 +97,11 @@ llm:
 follow-up:
   context-ttl: ${FOLLOW_UP_CONTEXT_TTL:10m}
 
+qweather:
+  api-host: ${QWEATHER_API_HOST:}
+  api-key: ${QWEATHER_API_KEY:}
+  timeout: ${QWEATHER_TIMEOUT:10s}
+
 intent:
   model:
     api-key: ${DASHSCOPE_API_KEY:}

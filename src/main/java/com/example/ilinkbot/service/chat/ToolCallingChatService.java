@@ -9,6 +9,7 @@ import com.example.ilinkbot.model.chat.ChatRequest;
 import com.example.ilinkbot.model.chat.ChatResponse;
 import com.example.ilinkbot.model.chat.Choice;
 import com.example.ilinkbot.tool.PantryTool;
+import com.example.ilinkbot.tool.WeatherTool;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.ArrayList;
 import java.util.List;
@@ -27,6 +28,7 @@ public class ToolCallingChatService {
 
     private final LargeLanguageModelService largeLanguageModelService;
     private final LargeLanguageModelProperties properties;
+    private final WeatherTool weatherTool;
     private final PantryTool pantryTool;
     private final ObjectMapper objectMapper;
     private final ChatMessagePersistenceService chatMessagePersistenceService;
@@ -173,10 +175,15 @@ public class ToolCallingChatService {
     }
 
     private List<Map<String, Object>> toolDefinitions() {
-        return pantryTool.definitions();
+        List<Map<String, Object>> definitions = new ArrayList<>(weatherTool.definitions());
+        definitions.addAll(pantryTool.definitions());
+        return List.copyOf(definitions);
     }
 
     private String executeTool(String toolName, String arguments, String userId) {
+        if (weatherTool.supports(toolName)) {
+            return weatherTool.execute(arguments);
+        }
         if (pantryTool.supports(toolName)) {
             return pantryTool.execute(toolName, arguments, userId);
         }
@@ -184,7 +191,7 @@ public class ToolCallingChatService {
     }
 
     private List<String> availableToolNames() {
-        return List.of(PantryTool.GET_NAME, PantryTool.UPDATE_NAME);
+        return List.of(WeatherTool.NAME, PantryTool.GET_NAME, PantryTool.UPDATE_NAME);
     }
 
     private List<ChatMessage> conversationMessages(
