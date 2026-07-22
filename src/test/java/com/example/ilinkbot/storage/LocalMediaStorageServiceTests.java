@@ -34,6 +34,46 @@ class LocalMediaStorageServiceTests {
         assertThatThrownBy(() -> new LocalMediaStorageService(small).store(new MediaStorageRequest(new byte[]{1,2}, MediaType.AUDIO, null, Instant.now()))).isInstanceOf(IllegalArgumentException.class);
     }
 
+    @Test
+    void storesMp4UsingFtypAtOffsetFourAndVideoLimit() throws Exception {
+        LocalMediaStorageService service = service();
+        byte[] mp4 = minimalMp4();
+
+        StoredMedia stored = service.store(new MediaStorageRequest(
+                mp4,
+                MediaType.VIDEO,
+                "video/mp4",
+                Instant.parse("2026-07-22T00:00:00Z")
+        ));
+
+        assertThat(stored.relativeStoragePath()).matches("2026-07-22/video/[0-9a-f-]+\\.mp4");
+        assertThat(stored.mimeType()).isEqualTo("video/mp4");
+        assertThat(stored.sha256()).isEqualTo("754ed2f212d495ae30ef2f68f8ab18b0ab162ce669f768373d79f72f1ba3c3bd");
+        assertThat(Files.readAllBytes(service.resolveExisting(stored.relativeStoragePath()))).containsExactly(mp4);
+
+        MediaStorageProperties small = new MediaStorageProperties();
+        small.setRootDirectory(directory.resolve("small-video").toString());
+        small.setMaxVideoBytes(mp4.length - 1L);
+        assertThatThrownBy(() -> new LocalMediaStorageService(small).store(
+                new MediaStorageRequest(mp4, MediaType.VIDEO, "video/mp4", Instant.now())
+        )).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void rejectsAbsoluteUnknownAndMismatchedMediaPaths() {
+        LocalMediaStorageService service = service();
+
+        assertThatThrownBy(() -> service.resolve(directory.resolve("inside.mp3").toString()))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> service.store(new MediaStorageRequest(
+                new byte[]{1, 2, 3, 4, 5, 6, 7, 8}, MediaType.VIDEO, "video/mp4", Instant.now()
+        ))).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> service.store(new MediaStorageRequest(
+                minimalMp4(), MediaType.AUDIO, "audio/mpeg", Instant.now()
+        ))).isInstanceOf(IllegalArgumentException.class);
+    }
+
     private LocalMediaStorageService service() { MediaStorageProperties properties = new MediaStorageProperties(); properties.setRootDirectory(directory.toString()); return new LocalMediaStorageService(properties); }
     private byte[] pngBytes() throws Exception { ByteArrayOutputStream output = new ByteArrayOutputStream(); javax.imageio.ImageIO.write(new BufferedImage(2, 3, BufferedImage.TYPE_INT_RGB), "png", output); return output.toByteArray(); }
+    private byte[] minimalMp4() { return new byte[]{0, 0, 0, 24, 'f', 't', 'y', 'p', 'i', 's', 'o', 'm', 0, 0, 0, 0, 'i', 's', 'o', 'm', 'm', 'p', '4', '2'}; }
 }

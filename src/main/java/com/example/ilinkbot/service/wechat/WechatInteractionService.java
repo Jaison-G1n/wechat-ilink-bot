@@ -1,6 +1,7 @@
 package com.example.ilinkbot.service.wechat;
 
 import com.example.ilinkbot.config.WechatInteractionProperties;
+import com.example.ilinkbot.config.VoiceReplyProperties;
 import com.example.ilinkbot.db.service.ChatMessagePersistenceService;
 import com.example.ilinkbot.db.enums.ChatMessageType;
 import com.example.ilinkbot.db.model.ChatMessageRecord;
@@ -148,6 +149,90 @@ public class WechatInteractionService {
                     "SEND_VOICE_FAILED",
                     "sendVoice failed"
             );
+        }
+    }
+
+    public VideoSendResult sendVideo(
+            String userId,
+            byte[] videoBytes,
+            String fileName,
+            int durationMs,
+            VoiceReplyProperties.VideoDeliveryMode deliveryMode
+    ) {
+        if (!isMp4(videoBytes) || !StringUtils.hasText(userId) || durationMs <= 0) {
+            return VideoSendResult.failed("INVALID_VIDEO");
+        }
+        String normalizedFileName = normalizedVideoFileName(fileName);
+        VoiceReplyProperties.VideoDeliveryMode mode = deliveryMode == null
+                ? VoiceReplyProperties.VideoDeliveryMode.AUTO
+                : deliveryMode;
+        if (mode == VoiceReplyProperties.VideoDeliveryMode.FILE) {
+            return sendVideoFile(userId, videoBytes, normalizedFileName);
+        }
+
+        VideoSendResult nativeResult = sendNativeVideo(userId, videoBytes, normalizedFileName, durationMs);
+        if (nativeResult.accepted() || mode == VoiceReplyProperties.VideoDeliveryMode.NATIVE) {
+            return nativeResult;
+        }
+        log.warn("Native video unavailable, falling back to file attachment user={}", mask(userId));
+        return sendVideoFile(userId, videoBytes, normalizedFileName);
+    }
+
+    private VideoSendResult sendNativeVideo(String userId, byte[] bytes, String fileName, int durationMs) {
+        try {
+            client.sendVideo(userId, bytes, fileName, durationMs, "");
+            log.info(
+                    "Video sent user={} mode=NATIVE_VIDEO fileName={} size={} durationMs={} contextTokenSource=SDK_LATEST",
+                    mask(userId), fileName, bytes.length, durationMs
+            );
+            return VideoSendResult.accepted(VideoSendMode.NATIVE_VIDEO);
+        } catch (IOException | RuntimeException e) {
+            log.warn("Native video send failed user={} errorType={}", mask(userId), e.getClass().getSimpleName());
+            log.debug("Native video send failure detail user={}", mask(userId), e);
+            return VideoSendResult.failed("SEND_NATIVE_VIDEO_FAILED");
+        }
+    }
+
+    private VideoSendResult sendVideoFile(String userId, byte[] bytes, String fileName) {
+        try {
+            client.sendFile(userId, bytes, fileName, "");
+            log.info("Video sent user={} mode=FILE_ATTACHMENT fileName={} size={}", mask(userId), fileName, bytes.length);
+            return VideoSendResult.accepted(VideoSendMode.FILE_ATTACHMENT);
+        } catch (IOException | RuntimeException e) {
+            log.warn("Video file attachment send failed user={} errorType={}", mask(userId), e.getClass().getSimpleName());
+            log.debug("Video file attachment failure detail user={}", mask(userId), e);
+            return VideoSendResult.failed("SEND_VIDEO_FILE_FAILED");
+        }
+    }
+
+    private boolean isMp4(byte[] bytes) {
+        return bytes != null && bytes.length >= 12
+                && bytes[4] == 'f' && bytes[5] == 't' && bytes[6] == 'y' && bytes[7] == 'p';
+    }
+
+    private String normalizedVideoFileName(String fileName) {
+        if (!StringUtils.hasText(fileName)) return "字幕视频.mp4";
+        String value = fileName.trim().replaceAll("[\\\\/:*?\"<>|]", "");
+        return value.toLowerCase().endsWith(".mp4") ? value : value + ".mp4";
+    }
+
+    private String mask(String userId) {
+        return userId == null ? "unknown" : Integer.toHexString(userId.hashCode());
+    }
+
+    public enum VideoSendMode {
+        NATIVE_VIDEO,
+        FILE_ATTACHMENT,
+        NONE
+    }
+
+    public record VideoSendResult(boolean accepted, VideoSendMode mode, String errorCode) {
+        public static VideoSendResult accepted(VideoSendMode mode) {
+            return new VideoSendResult(true, mode, null);
+        }
+
+        public static VideoSendResult failed(String errorCode) {
+            return new VideoSendResult(false, VideoSendMode.NONE, errorCode);
         }
     }
 }

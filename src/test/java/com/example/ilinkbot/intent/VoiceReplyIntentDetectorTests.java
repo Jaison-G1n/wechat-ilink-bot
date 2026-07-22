@@ -36,6 +36,23 @@ class VoiceReplyIntentDetectorTests {
     }
 
     @Test
+    void compoundVoiceAndSubtitleVideoCommandKeepsBothIntentsAndCleansQuestion() {
+        VoiceReplyIntent intent = detector.detect("语音回复我 今天杭州天气怎么样 并生成视频字幕");
+
+        assertThat(intent.type()).isEqualTo(VoiceReplyRequestType.ANSWER_CURRENT);
+        assertThat(intent.cleanedText()).isEqualTo("今天杭州天气怎么样");
+        assertThat(intent.subtitleVideoRequested()).isTrue();
+    }
+
+    @Test
+    void questionAboutGeneratingVideoSubtitlesDoesNotRequestVideo() {
+        VoiceReplyIntent intent = detector.detect("语音回复我 如何生成视频字幕");
+
+        assertThat(intent.cleanedText()).isEqualTo("如何生成视频字幕");
+        assertThat(intent.subtitleVideoRequested()).isFalse();
+    }
+
+    @Test
     void readTextCommandExtractsLiteralTextWithoutLlmAnswering() {
         VoiceReplyIntent intent = detector.detect("请朗读南京邮电大学，并用语音回复给我");
 

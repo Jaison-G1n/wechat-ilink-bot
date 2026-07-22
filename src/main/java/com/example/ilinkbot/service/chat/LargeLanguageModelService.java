@@ -26,7 +26,7 @@ import reactor.core.publisher.Mono;
 @RequiredArgsConstructor
 public class LargeLanguageModelService implements ChatService {
 
-    private static final String FALLBACK_REPLY = "AI\u670d\u52a1\u6682\u65f6\u4e0d\u53ef\u7528\uff0c\u8bf7\u7a0d\u540e\u518d\u8bd5\u3002";
+    static final String FALLBACK_REPLY = "AI\u670d\u52a1\u6682\u65f6\u4e0d\u53ef\u7528\uff0c\u8bf7\u7a0d\u540e\u518d\u8bd5\u3002";
 
     private final WebClient.Builder webClientBuilder;
     private final LargeLanguageModelProperties properties;
@@ -102,24 +102,7 @@ public class LargeLanguageModelService implements ChatService {
         long startedAt = System.nanoTime();
         try {
             logRequest(voiceReply, model, enableThinking, timeout, maxTokens, message);
-            Mono<ChatResponse> responseMono = webClientBuilder
-                    .baseUrl(properties.getBaseUrl())
-                    .build()
-                    .post()
-                    .uri("/chat/completions")
-                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + properties.getApiKey())
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .accept(MediaType.APPLICATION_JSON)
-                    .bodyValue(buildRequest(model, message, systemPrompt, maxTokens, enableThinking))
-                    .retrieve()
-                    .bodyToMono(ChatResponse.class)
-                    .timeout(timeout);
-
-            if (!voiceReply) {
-                responseMono = responseMono.onErrorResume(WebClientResponseException.class, this::handleHttpError);
-            }
-
-            ChatResponse response = responseMono.block();
+            ChatResponse response = complete(buildRequest(model, message, systemPrompt, maxTokens, enableThinking), timeout, voiceReply);
             String reply = extractReply(response);
             if (!StringUtils.hasText(reply)) {
                 log.error("LLM response was empty model={} modelRole={}", model, modelRole(voiceReply));
@@ -138,6 +121,35 @@ public class LargeLanguageModelService implements ChatService {
             log.error("Chat model request failed model={}", model, e);
             return FALLBACK_REPLY;
         }
+    }
+
+    ChatResponse complete(ChatRequest request, Duration timeout, boolean voiceReply) {
+        if (!StringUtils.hasText(properties.getApiKey())) {
+            if (voiceReply) {
+                throw new LargeLanguageModelException("LLM_AUTH_ERROR", "LLM API key is not configured");
+            }
+            log.error("Chat model API key is not configured");
+            return null;
+        }
+
+        Mono<ChatResponse> responseMono = webClientBuilder
+                .baseUrl(properties.getBaseUrl())
+                .build()
+                .post()
+                .uri("/chat/completions")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + properties.getApiKey())
+                .contentType(MediaType.APPLICATION_JSON)
+                .accept(MediaType.APPLICATION_JSON)
+                .bodyValue(request)
+                .retrieve()
+                .bodyToMono(ChatResponse.class)
+                .timeout(timeout);
+
+        if (!voiceReply) {
+            responseMono = responseMono.onErrorResume(WebClientResponseException.class, this::handleHttpError);
+        }
+
+        return responseMono.block();
     }
 
     private void logRequest(

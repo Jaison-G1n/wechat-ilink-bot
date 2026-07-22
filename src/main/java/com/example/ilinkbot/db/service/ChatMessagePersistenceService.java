@@ -6,6 +6,7 @@ import com.example.ilinkbot.db.enums.MessageStatus;
 import com.example.ilinkbot.db.model.BotUserRecord;
 import com.example.ilinkbot.db.model.ChatMessageRecord;
 import com.example.ilinkbot.db.repository.ChatMessageRepository;
+import java.util.List;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -74,5 +75,23 @@ public class ChatMessagePersistenceService {
     public Optional<ChatMessageRecord> findLatestOutboundText(String ilinkUserId) {
         return botUserPersistenceService.findByIlinkUserId(ilinkUserId)
                 .flatMap(user -> chatMessageRepository.findLatestOutboundText(user.id()));
+    }
+
+    @Transactional(readOnly = true)
+    public List<ChatMessageRecord> findRecentTextConversation(
+            String ilinkUserId,
+            String excludedExternalMessageId,
+            int limit
+    ) {
+        if (ilinkUserId == null || ilinkUserId.isBlank() || limit <= 0) {
+            return List.of();
+        }
+        return botUserPersistenceService.findByIlinkUserId(ilinkUserId)
+                .map(user -> chatMessageRepository.findRecentTextConversation(
+                        user.id(),
+                        excludedExternalMessageId,
+                        limit
+                ))
+                .orElseGet(List::of);
     }
 }

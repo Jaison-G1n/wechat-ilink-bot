@@ -3,7 +3,6 @@ package com.example.ilinkbot.router;
 import com.example.ilinkbot.handler.LastReplyVoiceHandler;
 import com.example.ilinkbot.handler.VoiceReplyCommandHandler;
 import com.example.ilinkbot.handler.ImageGenerationCommandHandler;
-import com.example.ilinkbot.handler.MessageHandler;
 import com.example.ilinkbot.intent.AudioIntentDetector;
 import com.example.ilinkbot.intent.ImageGenerationIntent;
 import com.example.ilinkbot.intent.SemanticTextIntent;
@@ -14,23 +13,33 @@ import com.example.ilinkbot.intent.VoiceReplyIntentDetector;
 import com.example.ilinkbot.intent.VoiceReplyRequestType;
 import com.example.ilinkbot.model.voice.VoiceReplyRequestContext;
 import com.example.ilinkbot.model.image.generation.ImageGenerationResult;
+import com.example.ilinkbot.service.chat.ToolCallingChatService;
+import com.example.ilinkbot.service.conversation.FollowUpConversationService;
 import com.example.ilinkbot.service.voice.NativeVoiceEchoTestService;
+import com.example.ilinkbot.service.voice.VoiceReplyService;
+import java.time.Duration;
 import java.time.Instant;
-import lombok.RequiredArgsConstructor;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
 @Slf4j
 @Component
-@RequiredArgsConstructor
 public class TextMessageRouter {
 
     private static final String AUDIO_PENDING_REPLY = "好呀，下一段语音发来后我会帮你认真听一听。";
+    private static final String VOICE_PENDING_CANCELLED_REPLY = "已取消这次语音回答。";
+    private static final Duration VOICE_QUESTION_TTL = Duration.ofMinutes(2);
+    private static final Set<String> VOICE_PENDING_CANCEL_WORDS = Set.of("取消", "算了", "不用了", "不需要");
 
     private final ImageGenerationCommandHandler imageGenerationCommandHandler;
 
-    private final MessageHandler messageHandler;
+    private final ToolCallingChatService toolCallingChatService;
 
     private final AudioIntentDetector audioIntentDetector;
 
@@ -43,6 +52,56 @@ public class TextMessageRouter {
     private final NativeVoiceEchoTestService nativeVoiceEchoTestService;
 
     private final SemanticTextIntentDetector semanticTextIntentDetector;
+
+    private final FollowUpConversationService followUpConversationService;
+
+    private final ConcurrentMap<String, Instant> pendingVoiceQuestions = new ConcurrentHashMap<>();
+
+    @Autowired
+    public TextMessageRouter(
+            ImageGenerationCommandHandler imageGenerationCommandHandler,
+            ToolCallingChatService toolCallingChatService,
+            AudioIntentDetector audioIntentDetector,
+            VoiceReplyIntentDetector voiceReplyIntentDetector,
+            VoiceReplyCommandHandler voiceReplyCommandHandler,
+            LastReplyVoiceHandler lastReplyVoiceHandler,
+            NativeVoiceEchoTestService nativeVoiceEchoTestService,
+            SemanticTextIntentDetector semanticTextIntentDetector,
+            FollowUpConversationService followUpConversationService
+    ) {
+        this.imageGenerationCommandHandler = imageGenerationCommandHandler;
+        this.toolCallingChatService = toolCallingChatService;
+        this.audioIntentDetector = audioIntentDetector;
+        this.voiceReplyIntentDetector = voiceReplyIntentDetector;
+        this.voiceReplyCommandHandler = voiceReplyCommandHandler;
+        this.lastReplyVoiceHandler = lastReplyVoiceHandler;
+        this.nativeVoiceEchoTestService = nativeVoiceEchoTestService;
+        this.semanticTextIntentDetector = semanticTextIntentDetector;
+        this.followUpConversationService = followUpConversationService;
+    }
+
+    public TextMessageRouter(
+            ImageGenerationCommandHandler imageGenerationCommandHandler,
+            ToolCallingChatService toolCallingChatService,
+            AudioIntentDetector audioIntentDetector,
+            VoiceReplyIntentDetector voiceReplyIntentDetector,
+            VoiceReplyCommandHandler voiceReplyCommandHandler,
+            LastReplyVoiceHandler lastReplyVoiceHandler,
+            NativeVoiceEchoTestService nativeVoiceEchoTestService,
+            SemanticTextIntentDetector semanticTextIntentDetector
+    ) {
+        this(
+                imageGenerationCommandHandler,
+                toolCallingChatService,
+                audioIntentDetector,
+                voiceReplyIntentDetector,
+                voiceReplyCommandHandler,
+                lastReplyVoiceHandler,
+                nativeVoiceEchoTestService,
+                semanticTextIntentDetector,
+                null
+        );
+    }
 
     public TextRouteResult route(String userId, String text) {
         return route(userId, text, null, null);
@@ -61,7 +120,29 @@ public class TextMessageRouter {
             return TextRouteResult.handled(confirmation.get());
         }
 
+        if (followUpConversationService != null) {
+            var followUpReply = followUpConversationService.handle(userId, text);
+            if (followUpReply.isPresent()) {
+                return TextRouteResult.handled(followUpReply.get());
+            }
+        }
+
         VoiceReplyIntent voiceReplyIntent = voiceReplyIntentDetector.detect(text);
+        boolean pendingVoiceQuestion = consumePendingVoiceQuestion(userId);
+        if (pendingVoiceQuestion && !voiceReplyIntent.voiceRequested()) {
+            if (VOICE_PENDING_CANCEL_WORDS.contains(text.trim())) {
+                return TextRouteResult.handled(VOICE_PENDING_CANCELLED_REPLY);
+            }
+            VoiceReplyRequestContext requestContext = new VoiceReplyRequestContext(
+                    userId,
+                    contextToken,
+                    text.trim(),
+                    Instant.now(),
+                    inboundMessageId
+            );
+            return TextRouteResult.handled(voiceReplyCommandHandler.handle(requestContext));
+        }
+
         if (voiceReplyIntent.voiceRequested()) {
             VoiceReplyRequestContext requestContext = new VoiceReplyRequestContext(
                     userId,
@@ -70,7 +151,8 @@ public class TextMessageRouter {
                             ? voiceReplyIntent.cleanedText()
                             : text,
                     Instant.now(),
-                    inboundMessageId
+                    inboundMessageId,
+                    voiceReplyIntent.subtitleVideoRequested()
             );
             String reply = switch (voiceReplyIntent.type()) {
                 case READ_LAST_REPLY -> lastReplyVoiceHandler.handle(requestContext);
@@ -78,6 +160,11 @@ public class TextMessageRouter {
                 case ANSWER_CURRENT -> voiceReplyCommandHandler.handle(requestContext);
                 case NONE -> "";
             };
+            if (voiceReplyIntent.type() == VoiceReplyRequestType.ANSWER_CURRENT
+                    && !StringUtils.hasText(voiceReplyIntent.cleanedText())
+                    && VoiceReplyService.EMPTY_QUESTION_REPLY.equals(reply)) {
+                pendingVoiceQuestions.put(userId, Instant.now().plus(VOICE_QUESTION_TTL));
+            }
             return TextRouteResult.handled(reply);
         }
 
@@ -96,8 +183,18 @@ public class TextMessageRouter {
             return semanticResult;
         }
 
-        String reply = messageHandler.handle(text);
+        String reply = toolCallingChatService.chat(userId, text, inboundMessageId);
         return TextRouteResult.handled(reply);
+    }
+
+    private boolean consumePendingVoiceQuestion(String userId) {
+        AtomicBoolean consumed = new AtomicBoolean(false);
+        Instant now = Instant.now();
+        pendingVoiceQuestions.computeIfPresent(userId, (ignored, expiresAt) -> {
+            if (expiresAt.isAfter(now)) consumed.set(true);
+            return null;
+        });
+        return consumed.get();
     }
 
     private TextRouteResult routeBySemanticIntent(String userId, String text, String contextToken, String inboundMessageId) {

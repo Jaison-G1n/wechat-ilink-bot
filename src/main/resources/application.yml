@@ -23,6 +23,7 @@ storage:
     root-directory: ${MEDIA_STORAGE_ROOT:./data/media}
     max-image-bytes: ${MEDIA_MAX_IMAGE_BYTES:20971520}
     max-audio-bytes: ${MEDIA_MAX_AUDIO_BYTES:52428800}
+    max-video-bytes: ${VOICE_REPLY_VIDEO_MAX_SIZE:31457280}
 
 wechat:
   interaction:
@@ -92,6 +93,9 @@ llm:
 
     直接输出最终回复，不展示内部推理过程。
   timeout: 30s
+
+follow-up:
+  context-ttl: ${FOLLOW_UP_CONTEXT_TTL:10m}
 
 intent:
   model:
@@ -209,6 +213,20 @@ voice-reply:
     timeout: ${AUDIO_TRANSCODE_TIMEOUT_SECONDS:30s}
   native-echo-test:
     ttl: 2m
+  video:
+    enabled: ${VOICE_REPLY_VIDEO_ENABLED:false}
+    confirmation-ttl: ${VOICE_REPLY_VIDEO_CONFIRMATION_TTL:10m}
+    width: ${VOICE_REPLY_VIDEO_WIDTH:720}
+    height: ${VOICE_REPLY_VIDEO_HEIGHT:1280}
+    frame-rate: ${VOICE_REPLY_VIDEO_FRAME_RATE:25}
+    timeout: ${VOICE_REPLY_VIDEO_TIMEOUT:60s}
+    max-size: ${VOICE_REPLY_VIDEO_MAX_SIZE:31457280}
+    background-image: ${VOICE_REPLY_VIDEO_BACKGROUND_IMAGE:classpath:/media/voice-video-background.png}
+    subtitle-font-family: ${VOICE_REPLY_VIDEO_FONT_FAMILY:Microsoft YaHei}
+    subtitle-font-size: ${VOICE_REPLY_VIDEO_FONT_SIZE:42}
+    generation-concurrency: ${VOICE_REPLY_VIDEO_CONCURRENCY:1}
+    ffprobe-command: ${AUDIO_FFPROBE_COMMAND:ffprobe}
+    delivery-mode: ${VOICE_REPLY_VIDEO_DELIVERY_MODE:AUTO}
 
 image-generation:
   model:

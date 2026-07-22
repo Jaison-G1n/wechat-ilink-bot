@@ -114,6 +114,37 @@ class WechatBotServiceTests {
         verify(client).sendText("user-1", "收到啦，正在为你生成图片，请稍等一会儿。");
     }
 
+    @Test
+    void imageWithTextPassesTextAsExplicitImageInstruction() throws Exception {
+        ILinkClient client = mock(ILinkClient.class);
+        ImageMessageHandler imageMessageHandler = mock(ImageMessageHandler.class);
+        AudioMessageHandler audioMessageHandler = mock(AudioMessageHandler.class);
+        TextMessageRouter textMessageRouter = mock(TextMessageRouter.class);
+        ChatMessagePersistenceService persistenceService = mock(ChatMessagePersistenceService.class);
+        when(persistenceService.saveInboundIfAbsent(anyString(), org.mockito.ArgumentMatchers.any(), anyString(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.nullable(String.class)))
+                .thenReturn(Optional.of(mock(ChatMessageRecord.class)));
+        MessageItem image = imageItem();
+        when(imageMessageHandler.handle(
+                org.mockito.ArgumentMatchers.any(com.example.ilinkbot.bot.message.InboundMessageContext.class),
+                eq(image),
+                eq("这个报错怎么修")
+        )).thenReturn("请检查数据库连接配置。");
+        WechatBotService service = new WechatBotService(client, imageMessageHandler, audioMessageHandler, textMessageRouter, persistenceService);
+        WeixinMessage message = new WeixinMessage();
+        message.setFrom_user_id("user-1");
+        message.setItem_list(List.of(image, textItem("这个报错怎么修")));
+
+        service.handleMessages(List.of(message));
+
+        verify(imageMessageHandler).handle(
+                org.mockito.ArgumentMatchers.any(com.example.ilinkbot.bot.message.InboundMessageContext.class),
+                eq(image),
+                eq("这个报错怎么修")
+        );
+        verify(client).sendText("user-1", "请检查数据库连接配置。");
+        verify(textMessageRouter, never()).route(anyString(), anyString());
+    }
+
     private MessageItem imageItem() {
         MessageItem item = new MessageItem();
         item.setImage_item(new ImageItem());

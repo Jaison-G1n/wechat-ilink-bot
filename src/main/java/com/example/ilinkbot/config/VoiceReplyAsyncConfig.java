@@ -21,4 +21,19 @@ public class VoiceReplyAsyncConfig {
         executor.initialize();
         return executor;
     }
+
+    @Bean(name = "subtitleVideoExecutor")
+    public ThreadPoolTaskExecutor subtitleVideoExecutor(VoiceReplyProperties properties) {
+        int concurrency = Math.max(1, properties.getVideo().getGenerationConcurrency());
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setCorePoolSize(concurrency);
+        executor.setMaxPoolSize(concurrency);
+        executor.setQueueCapacity(10);
+        executor.setThreadNamePrefix("subtitle-video-");
+        executor.setRejectedExecutionHandler(new ThreadPoolExecutor.AbortPolicy());
+        executor.setWaitForTasksToCompleteOnShutdown(true);
+        executor.setAwaitTerminationSeconds(10);
+        executor.initialize();
+        return executor;
+    }
 }

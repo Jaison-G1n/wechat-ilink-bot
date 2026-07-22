@@ -2,12 +2,15 @@ package com.example.ilinkbot.service.voice;
 
 import com.example.ilinkbot.service.chat.ChatService;
 import com.example.ilinkbot.service.chat.LargeLanguageModelException;
+import com.example.ilinkbot.service.conversation.FollowUpConversationService;
+import com.example.ilinkbot.service.video.SubtitleVideoService;
 import com.example.ilinkbot.service.wechat.WechatInteractionService;
 import com.example.ilinkbot.service.wechat.WechatVoiceSendService;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -17,7 +20,9 @@ import com.example.ilinkbot.config.TextToSpeechProperties;
 import com.example.ilinkbot.config.VoiceReplyProperties;
 import com.example.ilinkbot.interaction.ProcessingKind;
 import com.example.ilinkbot.db.model.ChatMessageRecord;
+import com.example.ilinkbot.db.enums.MediaType;
 import com.example.ilinkbot.db.service.ChatMessagePersistenceService;
+import com.example.ilinkbot.db.service.MediaMetadataPersistenceService;
 import com.example.ilinkbot.model.audio.AudioTranscodeResult;
 import com.example.ilinkbot.model.voice.GeneratedAudio;
 import com.example.ilinkbot.model.voice.GeneratedVoice;
@@ -25,13 +30,22 @@ import com.example.ilinkbot.model.voice.NativeVoiceCapability;
 import com.example.ilinkbot.model.voice.VoiceDeliveryMode;
 import com.example.ilinkbot.model.voice.VoiceDeliveryResult;
 import com.example.ilinkbot.model.voice.VoiceReplyRequestContext;
+import com.example.ilinkbot.storage.MediaStorageRequest;
+import com.example.ilinkbot.storage.MediaStorageService;
+import com.example.ilinkbot.storage.StoredMedia;
 import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.mockito.ArgumentCaptor;
 import org.mockito.ArgumentMatchers;
+import org.mockito.InOrder;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 
 class VoiceReplyServiceTests {
@@ -40,6 +54,11 @@ class VoiceReplyServiceTests {
 
     private ThreadPoolTaskExecutor executor;
 
+    private ThreadPoolTaskExecutor videoExecutor;
+
+    @TempDir
+    Path tempDirectory;
+
     @BeforeEach
     void setUp() {
         executor = new ThreadPoolTaskExecutor();
@@ -47,11 +66,17 @@ class VoiceReplyServiceTests {
         executor.setMaxPoolSize(1);
         executor.setQueueCapacity(1);
         executor.initialize();
+        videoExecutor = new ThreadPoolTaskExecutor();
+        videoExecutor.setCorePoolSize(1);
+        videoExecutor.setMaxPoolSize(1);
+        videoExecutor.setQueueCapacity(1);
+        videoExecutor.initialize();
     }
 
     @AfterEach
     void tearDown() {
         executor.shutdown();
+        videoExecutor.shutdown();
     }
 
     @Test
@@ -236,7 +261,7 @@ class VoiceReplyServiceTests {
     }
 
     @Test
-    void normalVoiceReplyProducesProcessingNoticeMp3AndVideoConfirmationWithoutAiVoiceText() {
+    void videoDisabledSendsOnlyProcessingNoticeAndMp3WithoutConfirmation() {
         ChatService chatService = mock(ChatService.class);
         TextToSpeechService ttsService = mock(TextToSpeechService.class);
         AudioTranscodeService transcodeService = mock(AudioTranscodeService.class);
@@ -266,10 +291,270 @@ class VoiceReplyServiceTests {
         assertThat(service.answerCurrent(context("Introduce Java"))).isEqualTo(VOICE_PROCESSING_REPLY);
 
         verify(voiceSendService, timeout(1000).times(1)).sendAudioFile("user-1", mp3Audio, "Java\u4ecb\u7ecd.mp3");
-        verify(voiceSendService, timeout(1000).times(1))
-                .sendText("user-1", VoiceReplyService.VOICE_VIDEO_CONFIRMATION_REPLY);
+        verify(voiceSendService, never()).sendText("user-1", VoiceReplyService.VOICE_VIDEO_CONFIRMATION_REPLY);
         verify(voiceSendService, never()).sendText("user-1", "AI\u8bed\u97f3\u56de\u7b54");
-        verify(voiceSendService, times(1)).sendText(ArgumentMatchers.eq("user-1"), ArgumentMatchers.anyString());
+        verify(voiceSendService, never()).sendText(ArgumentMatchers.eq("user-1"), ArgumentMatchers.anyString());
+    }
+
+    @Test
+    void videoEnabledStoresMp3ThenConfirmationGeneratesAndSendsVideoWithoutRepeatingUpstreamCalls() throws Exception {
+        ChatService chatService = mock(ChatService.class);
+        TextToSpeechService ttsService = mock(TextToSpeechService.class);
+        AudioTranscodeService transcodeService = mock(AudioTranscodeService.class);
+        WechatVoiceSendService voiceSendService = mock(WechatVoiceSendService.class);
+        ChatMessagePersistenceService persistenceService = mock(ChatMessagePersistenceService.class);
+        MediaStorageService mediaStorageService = mock(MediaStorageService.class);
+        MediaMetadataPersistenceService metadataService = mock(MediaMetadataPersistenceService.class);
+        FollowUpConversationService followUpService = mock(FollowUpConversationService.class);
+        WechatInteractionService interactionService = mock(WechatInteractionService.class);
+        SubtitleVideoService subtitleVideoService = mock(SubtitleVideoService.class);
+        GeneratedAudio wavAudio = wavAudio();
+        GeneratedAudio mp3Audio = mp3Audio();
+        StoredMedia storedAudio = new StoredMedia(
+                "2026-07-22/audio/audio-id.mp3", "audio/mpeg", "mp3", mp3Audio.bytes().length,
+                "audio-sha", null, null
+        );
+        byte[] mp4Bytes = new byte[]{0, 0, 0, 24, 'f', 't', 'y', 'p', 'i', 's', 'o', 'm'};
+        Path mp4Path = Files.write(tempDirectory.resolve("video.mp4"), mp4Bytes);
+        SubtitleVideoService.SubtitleVideoResult generatedVideo = new SubtitleVideoService.SubtitleVideoResult(
+                "2026-07-22/video/video-id.mp4", 500, 720, 1280, mp4Bytes.length, "video-sha"
+        );
+        VoiceReplyProperties properties = voiceProperties(VoiceDeliveryMode.AUDIO_FILE_AND_TEXT);
+        properties.getVideo().setEnabled(true);
+
+        when(interactionService.processingNotice(ProcessingKind.VOICE_REPLY)).thenReturn(VOICE_PROCESSING_REPLY);
+        when(chatService.voiceChat("Introduce Java")).thenReturn("Java is a programming language.");
+        when(ttsService.synthesize("Java is a programming language.")).thenReturn(wavAudio);
+        when(transcodeService.convertToPlayableMp3(wavAudio)).thenReturn(mp3Audio);
+        when(persistenceService.saveOutboundText("user-1", "Java is a programming language."))
+                .thenReturn(outboundMessage(41L, "Java is a programming language."));
+        when(mediaStorageService.store(ArgumentMatchers.any(MediaStorageRequest.class))).thenReturn(storedAudio);
+        when(voiceSendService.sendAudioFile("user-1", mp3Audio, "Java\u4ecb\u7ecd.mp3"))
+                .thenReturn(VoiceDeliveryResult.accepted(VoiceDeliveryMode.AUDIO_FILE_AND_TEXT));
+        when(followUpService.register(
+                ArgumentMatchers.eq("user-1"),
+                ArgumentMatchers.eq(FollowUpConversationService.SUBTITLE_VIDEO_CONFIRMATION),
+                ArgumentMatchers.any(VoiceReplyService.SubtitleVideoRequest.class),
+                ArgumentMatchers.eq(properties.getVideo().getConfirmationTtl()),
+                ArgumentMatchers.anyString(),
+                ArgumentMatchers.anyList()
+        )).thenReturn(VoiceReplyService.VOICE_VIDEO_CONFIRMATION_REPLY);
+        when(subtitleVideoService.generate(
+                "Java is a programming language.", storedAudio.relativeStoragePath()
+        )).thenReturn(generatedVideo);
+        when(mediaStorageService.resolveExisting(generatedVideo.storagePath())).thenReturn(mp4Path);
+        when(interactionService.sendVideo(
+                "user-1", mp4Bytes, "Java\u4ecb\u7ecd.mp4", 500, properties.getVideo().getDeliveryMode()
+        )).thenReturn(WechatInteractionService.VideoSendResult.accepted(
+                WechatInteractionService.VideoSendMode.NATIVE_VIDEO
+        ));
+
+        VoiceReplyService service = serviceWithVideo(
+                chatService, ttsService, transcodeService, voiceSendService, persistenceService,
+                properties, interactionService, mediaStorageService, metadataService,
+                followUpService, subtitleVideoService
+        );
+
+        assertThat(service.answerCurrent(context("Introduce Java"))).isEqualTo(VOICE_PROCESSING_REPLY);
+
+        verify(voiceSendService, timeout(1000)).sendText("user-1", VoiceReplyService.VOICE_VIDEO_CONFIRMATION_REPLY);
+        ArgumentCaptor<VoiceReplyService.SubtitleVideoRequest> payloadCaptor =
+                ArgumentCaptor.forClass(VoiceReplyService.SubtitleVideoRequest.class);
+        @SuppressWarnings("rawtypes")
+        ArgumentCaptor<List> optionsCaptor = ArgumentCaptor.forClass(List.class);
+        verify(followUpService).register(
+                ArgumentMatchers.eq("user-1"),
+                ArgumentMatchers.eq(FollowUpConversationService.SUBTITLE_VIDEO_CONFIRMATION),
+                payloadCaptor.capture(),
+                ArgumentMatchers.eq(properties.getVideo().getConfirmationTtl()),
+                ArgumentMatchers.anyString(),
+                optionsCaptor.capture()
+        );
+        assertThat(payloadCaptor.getValue().answerText()).isEqualTo("Java is a programming language.");
+        assertThat(payloadCaptor.getValue().audioStoragePath()).isEqualTo(storedAudio.relativeStoragePath());
+        assertThat(payloadCaptor.getValue().messageId()).isEqualTo(41L);
+        assertThat(VoiceReplyService.SubtitleVideoRequest.class.getRecordComponents())
+                .noneMatch(component -> component.getType() == byte[].class);
+
+        InOrder order = inOrder(mediaStorageService, voiceSendService, metadataService, followUpService);
+        order.verify(mediaStorageService).store(ArgumentMatchers.argThat(request ->
+                request.mediaType() == MediaType.AUDIO
+                        && java.util.Arrays.equals(request.bytes(), mp3Audio.bytes())));
+        order.verify(voiceSendService).sendAudioFile("user-1", mp3Audio, "Java\u4ecb\u7ecd.mp3");
+        order.verify(metadataService).saveStoredMedia(
+                41L, MediaType.AUDIO, storedAudio, mp3Audio.durationMs(), null, null, "mp3", null
+        );
+        order.verify(followUpService).register(
+                ArgumentMatchers.eq("user-1"), ArgumentMatchers.anyString(),
+                ArgumentMatchers.any(VoiceReplyService.SubtitleVideoRequest.class),
+                ArgumentMatchers.any(), ArgumentMatchers.anyString(), ArgumentMatchers.anyList()
+        );
+        verify(chatService, times(1)).voiceChat("Introduce Java");
+        verify(ttsService, times(1)).synthesize("Java is a programming language.");
+        verify(transcodeService, times(1)).convertToPlayableMp3(wavAudio);
+
+        @SuppressWarnings("unchecked")
+        FollowUpConversationService.Option<VoiceReplyService.SubtitleVideoRequest> option =
+                (FollowUpConversationService.Option<VoiceReplyService.SubtitleVideoRequest>) optionsCaptor.getValue().getFirst();
+        assertThat(option.execution().apply("user-1", payloadCaptor.getValue()))
+                .isEqualTo(VoiceReplyService.VIDEO_PROCESSING_REPLY);
+
+        verify(subtitleVideoService, timeout(1000)).generate(
+                "Java is a programming language.", storedAudio.relativeStoragePath()
+        );
+        verify(interactionService, timeout(1000)).sendVideo(
+                "user-1", mp4Bytes, "Java\u4ecb\u7ecd.mp4", 500, properties.getVideo().getDeliveryMode()
+        );
+        verify(metadataService, timeout(1000)).saveStoredMedia(
+                41L,
+                MediaType.VIDEO,
+                new StoredMedia(generatedVideo.storagePath(), "video/mp4", "mp4", mp4Bytes.length,
+                        "video-sha", 720, 1280),
+                500,
+                720,
+                1280,
+                "aac",
+                null
+        );
+        verify(chatService, times(1)).voiceChat("Introduce Java");
+        verify(ttsService, times(1)).synthesize("Java is a programming language.");
+        verify(transcodeService, times(1)).convertToPlayableMp3(wavAudio);
+    }
+
+    @Test
+    void explicitSubtitleVideoRequestStartsVideoWithoutRegisteringConfirmation() throws Exception {
+        ChatService chatService = mock(ChatService.class);
+        TextToSpeechService ttsService = mock(TextToSpeechService.class);
+        AudioTranscodeService transcodeService = mock(AudioTranscodeService.class);
+        WechatVoiceSendService voiceSendService = mock(WechatVoiceSendService.class);
+        MediaStorageService mediaStorageService = mock(MediaStorageService.class);
+        MediaMetadataPersistenceService metadataService = mock(MediaMetadataPersistenceService.class);
+        FollowUpConversationService followUpService = mock(FollowUpConversationService.class);
+        SubtitleVideoService subtitleVideoService = mock(SubtitleVideoService.class);
+        WechatInteractionService interactionService = mock(WechatInteractionService.class);
+        GeneratedAudio wavAudio = wavAudio();
+        GeneratedAudio mp3Audio = mp3Audio();
+        StoredMedia storedAudio = new StoredMedia(
+                "2026-07-22/audio/audio-id.mp3", "audio/mpeg", "mp3", mp3Audio.bytes().length,
+                "audio-sha", null, null
+        );
+        byte[] mp4Bytes = new byte[]{0, 0, 0, 24, 'f', 't', 'y', 'p', 'i', 's', 'o', 'm'};
+        Path mp4Path = Files.write(tempDirectory.resolve("explicit-video.mp4"), mp4Bytes);
+        SubtitleVideoService.SubtitleVideoResult generatedVideo = new SubtitleVideoService.SubtitleVideoResult(
+                "2026-07-22/video/video-id.mp4", 500, 720, 1280, mp4Bytes.length, "video-sha"
+        );
+        VoiceReplyProperties properties = voiceProperties(VoiceDeliveryMode.AUDIO_FILE_AND_TEXT);
+        properties.getVideo().setEnabled(true);
+
+        when(interactionService.processingNotice(ProcessingKind.VOICE_REPLY)).thenReturn(VOICE_PROCESSING_REPLY);
+        when(chatService.voiceChat("杭州天气怎么样")).thenReturn("杭州今天多云。");
+        when(ttsService.synthesize("杭州今天多云。")).thenReturn(wavAudio);
+        when(transcodeService.convertToPlayableMp3(wavAudio)).thenReturn(mp3Audio);
+        when(mediaStorageService.store(ArgumentMatchers.any(MediaStorageRequest.class))).thenReturn(storedAudio);
+        when(voiceSendService.sendAudioFile("user-1", mp3Audio, "杭州今天多云.mp3"))
+                .thenReturn(VoiceDeliveryResult.accepted(VoiceDeliveryMode.AUDIO_FILE_AND_TEXT));
+        when(subtitleVideoService.generate("杭州今天多云。", storedAudio.relativeStoragePath()))
+                .thenReturn(generatedVideo);
+        when(mediaStorageService.resolveExisting(generatedVideo.storagePath())).thenReturn(mp4Path);
+        when(interactionService.sendVideo(
+                "user-1", mp4Bytes, "杭州今天多云.mp4", 500, properties.getVideo().getDeliveryMode()
+        )).thenReturn(WechatInteractionService.VideoSendResult.accepted(
+                WechatInteractionService.VideoSendMode.NATIVE_VIDEO
+        ));
+
+        VoiceReplyService service = serviceWithVideo(
+                chatService, ttsService, transcodeService, voiceSendService,
+                mock(ChatMessagePersistenceService.class), properties, interactionService,
+                mediaStorageService, metadataService, followUpService, subtitleVideoService
+        );
+
+        assertThat(service.answerCurrent(context("杭州天气怎么样", true))).isEqualTo(VOICE_PROCESSING_REPLY);
+
+        verify(voiceSendService, timeout(1000)).sendText("user-1", VoiceReplyService.VIDEO_PROCESSING_REPLY);
+        verify(subtitleVideoService, timeout(1000)).generate("杭州今天多云。", storedAudio.relativeStoragePath());
+        verify(followUpService, never()).register(
+                ArgumentMatchers.anyString(), ArgumentMatchers.anyString(), ArgumentMatchers.any(),
+                ArgumentMatchers.any(), ArgumentMatchers.anyString(), ArgumentMatchers.anyList()
+        );
+        verify(voiceSendService, never()).sendText("user-1", VoiceReplyService.VOICE_VIDEO_CONFIRMATION_REPLY);
+    }
+
+    @Test
+    void videoStorageFailureStillSendsMp3AndDoesNotRegisterFollowUp() {
+        ChatService chatService = mock(ChatService.class);
+        TextToSpeechService ttsService = mock(TextToSpeechService.class);
+        AudioTranscodeService transcodeService = mock(AudioTranscodeService.class);
+        WechatVoiceSendService voiceSendService = mock(WechatVoiceSendService.class);
+        MediaStorageService mediaStorageService = mock(MediaStorageService.class);
+        FollowUpConversationService followUpService = mock(FollowUpConversationService.class);
+        WechatInteractionService interactionService = mock(WechatInteractionService.class);
+        GeneratedAudio wavAudio = wavAudio();
+        GeneratedAudio mp3Audio = mp3Audio();
+        VoiceReplyProperties properties = voiceProperties(VoiceDeliveryMode.AUDIO_FILE_AND_TEXT);
+        properties.getVideo().setEnabled(true);
+
+        when(interactionService.processingNotice(ProcessingKind.VOICE_REPLY)).thenReturn(VOICE_PROCESSING_REPLY);
+        when(chatService.voiceChat("Introduce Java")).thenReturn("Java is a programming language.");
+        when(ttsService.synthesize("Java is a programming language.")).thenReturn(wavAudio);
+        when(transcodeService.convertToPlayableMp3(wavAudio)).thenReturn(mp3Audio);
+        when(mediaStorageService.store(ArgumentMatchers.any(MediaStorageRequest.class)))
+                .thenThrow(new IllegalStateException("disk unavailable"));
+        when(voiceSendService.sendAudioFile("user-1", mp3Audio, "Java\u4ecb\u7ecd.mp3"))
+                .thenReturn(VoiceDeliveryResult.accepted(VoiceDeliveryMode.AUDIO_FILE_AND_TEXT));
+
+        VoiceReplyService service = serviceWithVideo(
+                chatService, ttsService, transcodeService, voiceSendService,
+                mock(ChatMessagePersistenceService.class), properties, interactionService,
+                mediaStorageService, mock(MediaMetadataPersistenceService.class), followUpService,
+                mock(SubtitleVideoService.class)
+        );
+
+        assertThat(service.answerCurrent(context("Introduce Java"))).isEqualTo(VOICE_PROCESSING_REPLY);
+
+        verify(voiceSendService, timeout(1000)).sendAudioFile("user-1", mp3Audio, "Java\u4ecb\u7ecd.mp3");
+        verify(followUpService, never()).register(
+                ArgumentMatchers.anyString(), ArgumentMatchers.anyString(), ArgumentMatchers.any(),
+                ArgumentMatchers.any(), ArgumentMatchers.anyString(), ArgumentMatchers.anyList()
+        );
+        verify(voiceSendService, never()).sendText("user-1", VoiceReplyService.VOICE_VIDEO_CONFIRMATION_REPLY);
+    }
+
+    @Test
+    void videoDeliveryFailureUsesExplicitAudioStillAvailableReplyEvenWhenCleanupFails() throws Exception {
+        VoiceReplyProperties properties = voiceProperties(VoiceDeliveryMode.AUDIO_FILE_AND_TEXT);
+        properties.getVideo().setEnabled(true);
+        MediaStorageService mediaStorageService = mock(MediaStorageService.class);
+        SubtitleVideoService subtitleVideoService = mock(SubtitleVideoService.class);
+        WechatInteractionService interactionService = mock(WechatInteractionService.class);
+        WechatVoiceSendService voiceSendService = mock(WechatVoiceSendService.class);
+        byte[] mp4Bytes = new byte[]{0, 0, 0, 24, 'f', 't', 'y', 'p', 'i', 's', 'o', 'm'};
+        Path mp4Path = Files.write(tempDirectory.resolve("failed-video.mp4"), mp4Bytes);
+        SubtitleVideoService.SubtitleVideoResult result = new SubtitleVideoService.SubtitleVideoResult(
+                "2026-07-22/video/failed.mp4", 500, 720, 1280, mp4Bytes.length, "video-sha"
+        );
+        when(subtitleVideoService.generate("answer", "2026-07-22/audio/audio.mp3")).thenReturn(result);
+        when(mediaStorageService.resolveExisting(result.storagePath())).thenReturn(mp4Path);
+        when(interactionService.sendVideo(
+                "user-1", mp4Bytes, "answer.mp4", 500, properties.getVideo().getDeliveryMode()
+        )).thenReturn(WechatInteractionService.VideoSendResult.failed("SEND_VIDEO_FILE_FAILED"));
+        org.mockito.Mockito.doThrow(new IllegalStateException("cleanup failed"))
+                .when(mediaStorageService).delete(result.storagePath());
+        VoiceReplyService service = serviceWithVideo(
+                mock(ChatService.class), mock(TextToSpeechService.class), mock(AudioTranscodeService.class),
+                voiceSendService, mock(ChatMessagePersistenceService.class), properties, interactionService,
+                mediaStorageService, mock(MediaMetadataPersistenceService.class),
+                mock(FollowUpConversationService.class), subtitleVideoService
+        );
+
+        service.generateAndSendSubtitleVideo(
+                "user-1",
+                new VoiceReplyService.SubtitleVideoRequest(
+                        "answer", "2026-07-22/audio/audio.mp3", 41L, Instant.now()
+                )
+        );
+
+        verify(voiceSendService).sendText("user-1", VoiceReplyService.VIDEO_SEND_FAILED_REPLY);
+        verify(voiceSendService, never()).sendText("user-1", VoiceReplyService.VIDEO_GENERATION_FAILED_REPLY);
     }
 
     @Test
@@ -383,6 +668,35 @@ class VoiceReplyServiceTests {
         );
     }
 
+    private VoiceReplyService serviceWithVideo(
+            ChatService chatService,
+            TextToSpeechService textToSpeechService,
+            AudioTranscodeService audioTranscodeService,
+            WechatVoiceSendService voiceSendService,
+            ChatMessagePersistenceService persistenceService,
+            VoiceReplyProperties properties,
+            WechatInteractionService interactionService,
+            MediaStorageService mediaStorageService,
+            MediaMetadataPersistenceService metadataService,
+            FollowUpConversationService followUpService,
+            SubtitleVideoService subtitleVideoService
+    ) {
+        return new VoiceReplyService(
+                chatService, textToSpeechService, audioTranscodeService, voiceSendService, persistenceService,
+                mock(NativeVoiceTestContextStore.class), ttsProperties(true, "voice-1"), properties,
+                interactionService, mediaStorageService, metadataService, followUpService, subtitleVideoService,
+                executor, videoExecutor
+        );
+    }
+
+    private ChatMessageRecord outboundMessage(long id, String content) {
+        return new ChatMessageRecord(
+                id, 1L, null, com.example.ilinkbot.db.enums.MessageDirection.OUTBOUND,
+                com.example.ilinkbot.db.enums.ChatMessageType.TEXT, content,
+                com.example.ilinkbot.db.enums.MessageStatus.SENT, null, OffsetDateTime.now()
+        );
+    }
+
     private TextToSpeechProperties ttsProperties(boolean enabled, String voiceId) {
         TextToSpeechProperties properties = new TextToSpeechProperties();
         properties.setEnabled(enabled);
@@ -399,6 +713,12 @@ class VoiceReplyServiceTests {
 
     private VoiceReplyRequestContext context(String text) {
         return new VoiceReplyRequestContext("user-1", "ctx-1", text, Instant.now(), "msg-1");
+    }
+
+    private VoiceReplyRequestContext context(String text, boolean subtitleVideoRequested) {
+        return new VoiceReplyRequestContext(
+                "user-1", "ctx-1", text, Instant.now(), "msg-1", subtitleVideoRequested
+        );
     }
 
     private GeneratedAudio wavAudio() {

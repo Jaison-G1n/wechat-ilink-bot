@@ -4,6 +4,7 @@ import com.example.ilinkbot.model.voice.VoiceDeliveryMode;
 import java.time.Duration;
 import lombok.Data;
 import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.util.unit.DataSize;
 
 @Data
 @ConfigurationProperties(prefix = "voice-reply")
@@ -20,6 +21,7 @@ public class VoiceReplyProperties {
     private Executor executor = new Executor();
     private Transcode transcode = new Transcode();
     private NativeEchoTest nativeEchoTest = new NativeEchoTest();
+    private Video video = new Video();
 
     @Data
     public static class Executor {
@@ -83,5 +85,28 @@ public class VoiceReplyProperties {
     @Data
     public static class NativeEchoTest {
         private Duration ttl = Duration.ofMinutes(2);
+    }
+
+    @Data
+    public static class Video {
+        private boolean enabled = false;
+        private Duration confirmationTtl = Duration.ofMinutes(10);
+        private int width = 720;
+        private int height = 1280;
+        private int frameRate = 25;
+        private Duration timeout = Duration.ofSeconds(60);
+        private DataSize maxSize = DataSize.ofMegabytes(30);
+        private String backgroundImage = "classpath:/media/voice-video-background.png";
+        private String subtitleFontFamily = "Microsoft YaHei";
+        private int subtitleFontSize = 42;
+        private int generationConcurrency = 1;
+        private String ffprobeCommand = "ffprobe";
+        private VideoDeliveryMode deliveryMode = VideoDeliveryMode.AUTO;
+    }
+
+    public enum VideoDeliveryMode {
+        NATIVE,
+        FILE,
+        AUTO
     }
 }

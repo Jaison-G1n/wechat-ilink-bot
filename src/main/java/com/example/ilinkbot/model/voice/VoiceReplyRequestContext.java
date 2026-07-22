@@ -7,6 +7,17 @@ public record VoiceReplyRequestContext(
         String contextToken,
         String requestText,
         Instant receivedAt,
-        String inboundMessageId
+        String inboundMessageId,
+        boolean subtitleVideoRequested
 ) {
+
+    public VoiceReplyRequestContext(
+            String userId,
+            String contextToken,
+            String requestText,
+            Instant receivedAt,
+            String inboundMessageId
+    ) {
+        this(userId, contextToken, requestText, receivedAt, inboundMessageId, false);
+    }
 }
