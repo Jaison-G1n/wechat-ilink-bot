@@ -14,6 +14,7 @@ import com.example.ilinkbot.intent.VoiceReplyIntentDetector;
 import com.example.ilinkbot.intent.VoiceReplyRequestType;
 import com.example.ilinkbot.model.voice.VoiceReplyRequestContext;
 import com.example.ilinkbot.model.image.generation.ImageGenerationResult;
+import com.example.ilinkbot.service.recipe.RecipeChatService;
 import com.example.ilinkbot.service.voice.NativeVoiceEchoTestService;
 import java.time.Instant;
 import lombok.RequiredArgsConstructor;
@@ -43,6 +44,8 @@ public class TextMessageRouter {
     private final NativeVoiceEchoTestService nativeVoiceEchoTestService;
 
     private final SemanticTextIntentDetector semanticTextIntentDetector;
+
+    private final RecipeChatService recipeChatService;
 
     public TextRouteResult route(String userId, String text) {
         return route(userId, text, null, null);
@@ -107,11 +110,44 @@ public class TextMessageRouter {
         }
 
         return switch (intent.type()) {
-            case READ_TEXT -> routeSemanticReadText(userId, text, intent, contextToken, inboundMessageId);
-            case VOICE_REPLY -> routeSemanticVoiceReply(userId, text, intent, contextToken, inboundMessageId);
-            case READ_LAST_REPLY -> routeSemanticReadLastReply(userId, text, contextToken, inboundMessageId);
-            case IMAGE_GENERATION -> routeSemanticImageGeneration(userId, text, intent);
-            case AUDIO_ANALYSIS_PENDING -> routeSemanticAudioPending(userId, text, intent);
+
+            case READ_TEXT -> routeSemanticReadText(
+                    userId,
+                    text,
+                    intent,
+                    contextToken,
+                    inboundMessageId
+            );
+
+            case VOICE_REPLY -> routeSemanticVoiceReply(
+                    userId,
+                    text,
+                    intent,
+                    contextToken,
+                    inboundMessageId
+            );
+
+            case READ_LAST_REPLY -> routeSemanticReadLastReply(
+                    userId,
+                    text,
+                    contextToken,
+                    inboundMessageId
+            );
+
+            case IMAGE_GENERATION -> routeSemanticImageGeneration(
+                    userId,
+                    text,
+                    intent
+            );
+
+            case AUDIO_ANALYSIS_PENDING -> routeSemanticAudioPending(
+                    userId,
+                    text,
+                    intent
+            );
+
+            case RECIPE -> routeRecipe(text);
+
             case CHAT, UNKNOWN -> TextRouteResult.ignored();
         };
     }
@@ -163,5 +199,13 @@ public class TextMessageRouter {
         }
         log.info("语义意图识别为待处理语音任务，userId={}，textLength={}", userId, text.length());
         return TextRouteResult.handled(AUDIO_PENDING_REPLY);
+    }
+
+    private TextRouteResult routeRecipe(String text) {
+
+        String reply =
+                recipeChatService.handle(text);
+
+        return TextRouteResult.handled(reply);
     }
 }

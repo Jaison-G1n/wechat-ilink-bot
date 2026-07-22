@@ -28,7 +28,7 @@ public class LargeLanguageModelIntentDetector implements SemanticTextIntentDetec
             请只输出一行 JSON，不要 Markdown，不要解释。
 
             JSON 格式：
-            {"intent":"CHAT|READ_TEXT|VOICE_REPLY|READ_LAST_REPLY|IMAGE_GENERATION|AUDIO_ANALYSIS_PENDING","text":"清理后的用户任务"}
+            {"intent":"CHAT|READ_TEXT|VOICE_REPLY|READ_LAST_REPLY|IMAGE_GENERATION|AUDIO_ANALYSIS_PENDING|RECIPE","text":"清理后的用户任务"}
 
             分类规则：
             1. READ_TEXT：用户要求朗读、念、读出某段明确文字。text 填要原样朗读的文字，不要扩写。
@@ -37,7 +37,9 @@ public class LargeLanguageModelIntentDetector implements SemanticTextIntentDetec
             4. IMAGE_GENERATION：用户想生成、画、出图、做一张图片/照片，或基于上一张生成图做尺寸/内容修改。text 填生图提示词或修改要求。
             5. AUDIO_ANALYSIS_PENDING：用户要求下一段语音、唱歌、环境声、语气等之后再分析。text 填分析任务。
             6. CHAT：普通聊天、写作、解释概念、询问“语音识别是什么/SILK是什么/怎么实现语音”等。
-
+            7. RECIPE：用户想做饭、制定菜单、推荐菜谱、根据冰箱食材做菜、询问今晚吃什么、安排几个人吃饭等。text 填用户的菜谱需求，不要回答菜谱。
+            
+            
             不要把“解释语音、TTS、SILK、图片生成原理”的问题分类成 VOICE_REPLY 或 IMAGE_GENERATION。
             """;
 

@@ -151,6 +151,24 @@
 					</execution>
 				</executions>
 			</plugin>
+			<plugin>
+				<groupId>org.flywaydb</groupId>
+				<artifactId>flyway-maven-plugin</artifactId>
+				<version>11.7.2</version>
+
+				<configuration>
+
+					<url>
+						jdbc:sqlite:./data/wechat-ilink-bot.sqlite
+					</url>
+
+					<driver>
+						org.sqlite.JDBC
+					</driver>
+
+				</configuration>
+
+			</plugin>
 		</plugins>
 	</build>
 

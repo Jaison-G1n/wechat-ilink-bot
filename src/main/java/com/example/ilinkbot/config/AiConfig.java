@@ -2,6 +2,8 @@ package com.example.ilinkbot.config;
 
 
 import com.example.ilinkbot.tool.CityCodeTool;
+import com.example.ilinkbot.tool.RecipeTool;
+import com.example.ilinkbot.tool.RequirementTool;
 import com.example.ilinkbot.tool.WeatherTool;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.openai.OpenAiChatOptions;
@@ -18,7 +20,9 @@ public class AiConfig {
     public ChatClient chatClient(
             ChatClient.Builder builder,
             WeatherTool weatherTool,
-            CityCodeTool cityCodeTool
+            CityCodeTool cityCodeTool,
+            RecipeTool recipeTool,
+            RequirementTool requirementTool
     ){
 
 
@@ -31,7 +35,9 @@ public class AiConfig {
                 )
                 .defaultTools(
                         weatherTool,
-                        cityCodeTool
+                        cityCodeTool,
+                        recipeTool,
+                        requirementTool
                 )
                 .build();
 
