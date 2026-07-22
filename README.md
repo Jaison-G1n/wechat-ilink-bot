@@ -178,6 +178,19 @@ src/main/java/com/example/ilinkbot
 
 ## 配置
 
+### 和风天气工具
+
+项目已通过 Spring AI 工具调用接入和风天气实时天气查询。请在 `.env` 中配置和风天气控制台分配的独立 API Host 和 API Key：
+
+```properties
+QWEATHER_ENABLED=true
+QWEATHER_API_HOST=https://你的项目.api.qweatherapi.com
+QWEATHER_API_KEY=你的和风天气API_KEY
+QWEATHER_TIMEOUT_SECONDS=10s
+```
+
+天气查询会先通过城市搜索接口获取 LocationID，再查询实时天气；用户可以直接使用“杭州今天需要带伞吗”这类自然语言提问。API Key 不要提交到 Git，`.env` 已被 `.gitignore` 忽略。
+
 不要把 API Key 写进代码或提交到 GitHub。本地可以创建 `.env`，项目会自动读取：
 
 ```properties

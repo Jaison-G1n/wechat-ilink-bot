@@ -10,8 +10,9 @@ import jakarta.annotation.PostConstruct;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.TimeoutException;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
@@ -23,7 +24,6 @@ import reactor.core.publisher.Mono;
 
 @Slf4j
 @Service
-@RequiredArgsConstructor
 public class LargeLanguageModelService implements ChatService {
 
     private static final String FALLBACK_REPLY = "AI\u670d\u52a1\u6682\u65f6\u4e0d\u53ef\u7528\uff0c\u8bf7\u7a0d\u540e\u518d\u8bd5\u3002";
@@ -31,6 +31,29 @@ public class LargeLanguageModelService implements ChatService {
     private final WebClient.Builder webClientBuilder;
     private final LargeLanguageModelProperties properties;
     private final VoiceReplyProperties voiceReplyProperties;
+    private final ChatClient chatClient;
+
+    @Autowired
+    public LargeLanguageModelService(
+            WebClient.Builder webClientBuilder,
+            LargeLanguageModelProperties properties,
+            VoiceReplyProperties voiceReplyProperties,
+            ChatClient chatClient
+    ) {
+        this.webClientBuilder = webClientBuilder;
+        this.properties = properties;
+        this.voiceReplyProperties = voiceReplyProperties;
+        this.chatClient = chatClient;
+    }
+
+    /** 测试及兼容旧调用使用；未提供 ChatClient 时沿用原有 HTTP 调用。 */
+    public LargeLanguageModelService(
+            WebClient.Builder webClientBuilder,
+            LargeLanguageModelProperties properties,
+            VoiceReplyProperties voiceReplyProperties
+    ) {
+        this(webClientBuilder, properties, voiceReplyProperties, null);
+    }
 
     @PostConstruct
     void logVoiceReplyModelConfiguration() {
@@ -51,6 +74,9 @@ public class LargeLanguageModelService implements ChatService {
 
     @Override
     public String chat(String message) {
+        if (chatClient != null) {
+            return chatWithSpringAi(message);
+        }
         return chatWithSystemPrompt(
                 message,
                 properties.getModel(),
@@ -60,6 +86,29 @@ public class LargeLanguageModelService implements ChatService {
                 null,
                 false
         );
+    }
+
+    /** 由 Spring AI 完成普通对话及天气工具的自动调用循环。 */
+    private String chatWithSpringAi(String message) {
+        if (!StringUtils.hasText(properties.getApiKey())) {
+            log.error("普通聊天模型 API Key 未配置");
+            return FALLBACK_REPLY;
+        }
+        long startedAt = System.nanoTime();
+        try {
+            log.info("流程=普通聊天 步骤=请求Spring AI 模型={}", properties.getModel());
+            String reply = chatClient.prompt().user(message).call().content();
+            if (!StringUtils.hasText(reply)) {
+                log.error("流程=普通聊天 步骤=Spring AI返回空内容 模型={}", properties.getModel());
+                return FALLBACK_REPLY;
+            }
+            log.info("流程=普通聊天 步骤=Spring AI回复完成 模型={} 输出字符数={} 耗时={}ms",
+                    properties.getModel(), codePointLength(reply), elapsedMillis(startedAt));
+            return reply;
+        } catch (RuntimeException e) {
+            log.error("流程=普通聊天 步骤=Spring AI调用失败 模型={}", properties.getModel(), e);
+            return FALLBACK_REPLY;
+        }
     }
 
     @Override
