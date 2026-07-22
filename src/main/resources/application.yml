@@ -105,7 +105,7 @@ llm:
     直接输出最终回复，不展示内部推理过程。
   timeout: ${LLM_TIMEOUT:30s}
 
-weather:
+qweather:
   api-host: ${QWEATHER_API_HOST:}
   api-key: ${QWEATHER_API_KEY:}
   timeout: ${QWEATHER_TIMEOUT:10s}

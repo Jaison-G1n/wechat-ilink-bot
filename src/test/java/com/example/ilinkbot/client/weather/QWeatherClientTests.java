@@ -1,166 +1,192 @@
 package com.example.ilinkbot.client.weather;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.example.ilinkbot.config.WeatherProperties;
+import com.example.ilinkbot.model.weather.WeatherResult;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpHandler;
+import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
-import java.util.List;
-import com.sun.net.httpserver.HttpExchange;
-import com.sun.net.httpserver.HttpServer;
+import java.time.LocalDate;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
-import org.springframework.web.reactive.function.client.WebClient;
 
 @ExtendWith(OutputCaptureExtension.class)
 class QWeatherClientTests {
 
     @Test
-    void lookupLocationSendsApiKeyHeaderAndDoesNotPutApiKeyInUrl(CapturedOutput output) throws Exception {
-        try (WeatherServer server = WeatherServer.start(200, geoBody(), 0)) {
-            QWeatherClient client = client(server.baseUrl());
+    void queriesCurrentWeatherWithApiKeyHeaderOnly(CapturedOutput output) throws Exception {
+        try (WeatherServer server = WeatherServer.start()) {
+            AtomicReference<String> rawQuery = new AtomicReference<>();
+            AtomicReference<String> apiKey = new AtomicReference<>();
+            server.json("/geo/v2/city/lookup", 200, exchange -> {
+                capture(exchange, rawQuery, apiKey);
+                return """
+                        {"code":"200","location":[{"id":"101190101","name":"南京","adm1":"江苏"}]}
+                        """;
+            });
+            server.json("/v7/weather/now", 200, exchange -> {
+                capture(exchange, rawQuery, apiKey);
+                return """
+                        {"code":"200","now":{"obsTime":"2026-07-22T16:00+08:00","text":"多云","temp":"31","feelsLike":"34","humidity":"70","windDir":"东南风","windScale":"3","precip":"0.0"}}
+                        """;
+            });
 
-            QWeatherClient.Place place = client.lookupLocation("南京").orElseThrow();
+            WeatherResult result = client(server, Duration.ofSeconds(2))
+                    .query("南京", LocalDate.of(2026, 7, 22), LocalDate.of(2026, 7, 22));
 
-            assertThat(place.id()).isEqualTo("101010100");
-            assertThat(server.requestUri()).contains("/geo/v2/city/lookup");
-            assertThat(server.requestUri()).contains("location=");
-            assertThat(server.requestUri()).doesNotContain("secret-key");
-            assertThat(server.apiKeyHeader()).isEqualTo("secret-key");
-            assertThat(output).contains("QWeather request started operation=location_lookup");
-            assertThat(output).contains("QWeather request completed operation=location_lookup");
-            assertThat(output).doesNotContain("secret-key");
-            assertThat(output).doesNotContain("南京");
+            assertThat(result.success()).isTrue();
+            assertThat(result.location()).isEqualTo("南京");
+            assertThat(result.date()).isEqualTo("2026-07-22");
+            assertThat(result.weather()).isEqualTo("多云");
+            assertThat(result.temperatureCelsius()).isEqualTo("31");
+            assertThat(apiKey).hasValue("secret-test-key");
+            assertThat(rawQuery.get()).doesNotContain("secret-test-key", "key", "apikey");
+            assertThat(output).doesNotContain("secret-test-key");
         }
     }
 
     @Test
-    void fetch7DayForecastParsesDailyForecast() throws Exception {
-        try (WeatherServer server = WeatherServer.start(200, dailyBody(), 0)) {
-            QWeatherClient client = client(server.baseUrl());
+    void queriesFutureDailyForecastAndSelectsRequestedDate() throws Exception {
+        try (WeatherServer server = WeatherServer.start()) {
+            server.json("/geo/v2/city/lookup", 200, ignored -> """
+                    {"code":"200","location":[{"id":"101190101","name":"南京","adm1":"江苏"}]}
+                    """);
+            server.json("/v7/weather/30d", 200, ignored -> """
+                    {"code":"200","daily":[
+                      {"fxDate":"2026-07-23","textDay":"晴","textNight":"多云","tempMin":"25","tempMax":"34","humidity":"62","windDirDay":"东风","windScaleDay":"3-4","precip":"0.0"},
+                      {"fxDate":"2026-07-24","textDay":"小雨","textNight":"中雨","tempMin":"24","tempMax":"30","humidity":"85","windDirDay":"东北风","windScaleDay":"4","precip":"8.0"}
+                    ]}
+                    """);
 
-            List<QWeatherClient.Daily> forecast = client.fetch7DayForecast("101010100");
+            WeatherResult result = client(server, Duration.ofSeconds(2))
+                    .query("南京", LocalDate.of(2026, 7, 24), LocalDate.of(2026, 7, 22));
 
-            assertThat(forecast).hasSize(2);
-            assertThat(forecast.getFirst().fxDate()).isEqualTo("2026-07-22");
-            assertThat(forecast.getFirst().weather()).isEqualTo("晴");
+            assertThat(result.success()).isTrue();
+            assertThat(result.weather()).isEqualTo("小雨转中雨");
+            assertThat(result.minimumTemperatureCelsius()).isEqualTo("24");
+            assertThat(result.maximumTemperatureCelsius()).isEqualTo("30");
         }
     }
 
     @Test
-    void timeoutMapsToWeatherApiTimeout(CapturedOutput output) throws Exception {
-        try (WeatherServer server = WeatherServer.start(200, geoBody(), 300)) {
-            WeatherProperties properties = new WeatherProperties();
-            properties.setApiHost(server.baseUrl());
-            properties.setApiKey("secret-key");
-            properties.setTimeout(Duration.ofMillis(50));
-            QWeatherClient client = new QWeatherClient(WebClient.builder(), properties);
+    void returnsLocationNotFoundWhenLookupHasNoMatches() throws Exception {
+        try (WeatherServer server = WeatherServer.start()) {
+            server.json("/geo/v2/city/lookup", 200, ignored -> "{" + "\"code\":\"200\",\"location\":[]}" );
 
-            assertThatThrownBy(() -> client.lookupLocation("南京"))
-                    .isInstanceOf(IllegalStateException.class)
-                    .hasMessage(QWeatherClient.ERROR_WEATHER_API_TIMEOUT);
-            assertThat(output).contains("QWeather request failed operation=location_lookup errorCode=WEATHER_API_TIMEOUT");
-            assertThat(output).doesNotContain("secret-key");
-            assertThat(output).doesNotContain("南京");
+            WeatherResult result = client(server, Duration.ofSeconds(2))
+                    .query("不存在地点", LocalDate.of(2026, 7, 22), LocalDate.of(2026, 7, 22));
+
+            assertThat(result.success()).isFalse();
+            assertThat(result.errorCode()).isEqualTo("LOCATION_NOT_FOUND");
         }
     }
 
     @Test
-    void httpAuthFailureMapsToWeatherApiError() throws Exception {
-        try (WeatherServer server = WeatherServer.start(401, "{}", 0)) {
-            QWeatherClient client = client(server.baseUrl());
+    void mapsRequestTimeoutToStructuredFailure() throws Exception {
+        try (WeatherServer server = WeatherServer.start()) {
+            server.handler("/geo/v2/city/lookup", exchange -> {
+                try {
+                    Thread.sleep(300);
+                    respond(exchange, 200, "{\"code\":\"200\",\"location\":[]}");
+                } catch (InterruptedException exception) {
+                    Thread.currentThread().interrupt();
+                } catch (IOException ignored) {
+                    // The timed-out client can close the socket before the fixture responds.
+                }
+            });
 
-            assertThatThrownBy(() -> client.lookupLocation("南京"))
-                    .isInstanceOf(IllegalStateException.class)
-                    .hasMessage(QWeatherClient.ERROR_WEATHER_API_ERROR);
+            WeatherResult result = client(server, Duration.ofMillis(50))
+                    .query("南京", LocalDate.of(2026, 7, 22), LocalDate.of(2026, 7, 22));
+
+            assertThat(result.success()).isFalse();
+            assertThat(result.errorCode()).isEqualTo("WEATHER_TIMEOUT");
         }
     }
 
-    private QWeatherClient client(String baseUrl) {
+    @Test
+    void mapsRateLimitAndOtherHttpErrors() throws Exception {
+        try (WeatherServer rateLimited = WeatherServer.start(); WeatherServer unavailable = WeatherServer.start()) {
+            rateLimited.json("/geo/v2/city/lookup", 429, ignored -> "{\"code\":\"429\"}");
+            unavailable.json("/geo/v2/city/lookup", 503, ignored -> "{\"code\":\"503\"}");
+
+            WeatherResult limited = client(rateLimited, Duration.ofSeconds(2))
+                    .query("南京", LocalDate.of(2026, 7, 22), LocalDate.of(2026, 7, 22));
+            WeatherResult failed = client(unavailable, Duration.ofSeconds(2))
+                    .query("南京", LocalDate.of(2026, 7, 22), LocalDate.of(2026, 7, 22));
+
+            assertThat(limited.errorCode()).isEqualTo("WEATHER_RATE_LIMITED");
+            assertThat(failed.errorCode()).isEqualTo("WEATHER_API_ERROR");
+            assertThat(failed.errorMessage()).doesNotContain("secret-test-key");
+        }
+    }
+
+    private QWeatherClient client(WeatherServer server, Duration timeout) {
         WeatherProperties properties = new WeatherProperties();
-        properties.setApiHost(baseUrl);
-        properties.setApiKey("secret-key");
-        properties.setTimeout(Duration.ofSeconds(1));
-        return new QWeatherClient(WebClient.builder(), properties);
+        properties.setApiHost(server.baseUrl());
+        properties.setApiKey("secret-test-key");
+        properties.setTimeout(timeout);
+        return new QWeatherClient(properties, new ObjectMapper());
     }
 
-    private String geoBody() {
-        return """
-                {"code":"200","location":[{"id":"101010100","name":"南京","tz":"Asia/Shanghai"}]}
-                """;
+    private static void capture(
+            HttpExchange exchange,
+            AtomicReference<String> rawQuery,
+            AtomicReference<String> apiKey
+    ) {
+        rawQuery.set(exchange.getRequestURI().getRawQuery());
+        apiKey.set(exchange.getRequestHeaders().getFirst("X-QW-Api-Key"));
     }
 
-    private String dailyBody() {
-        return """
-                {"code":"200","daily":[
-                  {"fxDate":"2026-07-22","textDay":"晴","tempMin":"26","tempMax":"32","humidity":"60","pop":"10","windSpeedDay":"2.2"},
-                  {"fxDate":"2026-07-23","textDay":"阵雨","tempMin":"25","tempMax":"31","humidity":"62","pop":"35","windSpeedDay":"3.1"}
-                ]}
-                """;
+    private static void respond(HttpExchange exchange, int status, String body) throws IOException {
+        byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+        exchange.getResponseHeaders().set("Content-Type", "application/json; charset=UTF-8");
+        exchange.sendResponseHeaders(status, bytes.length);
+        exchange.getResponseBody().write(bytes);
+        exchange.close();
     }
 
     private static final class WeatherServer implements AutoCloseable {
-
         private final HttpServer server;
-        private volatile String requestUri;
-        private volatile String apiKeyHeader;
 
         private WeatherServer(HttpServer server) {
             this.server = server;
         }
 
-        static WeatherServer start(int status, String body, long delayMillis) throws IOException {
-            HttpServer httpServer = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-            WeatherServer weatherServer = new WeatherServer(httpServer);
-            weatherServer.register("/geo/v2/city/lookup", status, body, delayMillis);
-            weatherServer.register("/v7/weather/now", status, body, delayMillis);
-            weatherServer.register("/v7/weather/7d", status, body, delayMillis);
-            httpServer.start();
-            return weatherServer;
+        static WeatherServer start() throws IOException {
+            HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+            server.start();
+            return new WeatherServer(server);
+        }
+
+        void json(String path, int status, JsonBody body) {
+            handler(path, exchange -> respond(exchange, status, body.body(exchange)));
+        }
+
+        void handler(String path, HttpHandler handler) {
+            server.createContext(path, handler);
         }
 
         String baseUrl() {
             return "http://127.0.0.1:" + server.getAddress().getPort();
         }
 
-        String requestUri() {
-            return requestUri == null ? "" : requestUri;
-        }
-
-        String apiKeyHeader() {
-            return apiKeyHeader == null ? "" : apiKeyHeader;
-        }
-
-        private void register(String path, int status, String body, long delayMillis) {
-            server.createContext(path, exchange -> handle(exchange, status, body, delayMillis));
-        }
-
-        private void handle(HttpExchange exchange, int status, String body, long delayMillis) throws IOException {
-            requestUri = exchange.getRequestURI().toString();
-            apiKeyHeader = exchange.getRequestHeaders().getFirst("X-QW-Api-Key");
-            if (delayMillis > 0) {
-                try {
-                    Thread.sleep(delayMillis);
-                } catch (InterruptedException interruptedException) {
-                    Thread.currentThread().interrupt();
-                    throw new IOException("interrupted", interruptedException);
-                }
-            }
-            byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
-            exchange.getResponseHeaders().add("Content-Type", "application/json");
-            exchange.sendResponseHeaders(status, bytes.length);
-            exchange.getResponseBody().write(bytes);
-            exchange.close();
-        }
-
         @Override
         public void close() {
             server.stop(0);
         }
+    }
+
+    @FunctionalInterface
+    private interface JsonBody {
+        String body(HttpExchange exchange) throws IOException;
     }
 }

@@ -19,10 +19,10 @@ public class WeatherTool {
 
     private final WeatherService weatherService;
 
-    @Tool(name = NAME, description = "查询指定城市、区县或地点今天或未来7天内的天气事实数据。")
+    @Tool(name = NAME, description = "查询指定城市今天或未来30天内的真实天气数据。")
     public WeatherResult getWeather(
-            @ToolParam(description = "城市、区县或地点名称，例如南京、杭州、南京仙林") String location,
-            @ToolParam(required = false, description = "查询日期，格式为YYYY-MM-DD；省略时查询当地今天") String date
+            @ToolParam(description = "城市或地区名称，例如南京、杭州市") String location,
+            @ToolParam(required = false, description = "查询日期，格式为YYYY-MM-DD；省略时查询今天") String date
     ) {
         WeatherResult result;
         try {
@@ -30,7 +30,7 @@ public class WeatherTool {
         } catch (RuntimeException exception) {
             log.warn("Weather tool execution failed exceptionType={}", exception.getClass().getSimpleName());
             log.debug("Weather tool execution failure detail", exception);
-            result = WeatherResult.failure(location, date, "WEATHER_INTERNAL_ERROR", "weather tool execution failed");
+            result = WeatherResult.failure("WEATHER_INTERNAL_ERROR", "weather tool execution failed");
         }
         log.info(
                 "Spring AI weather tool completed success={} errorCode={}",

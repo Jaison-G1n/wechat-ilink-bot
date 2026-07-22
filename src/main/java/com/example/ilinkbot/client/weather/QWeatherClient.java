@@ -1,232 +1,220 @@
 package com.example.ilinkbot.client.weather;
 
 import com.example.ilinkbot.config.WeatherProperties;
+import com.example.ilinkbot.model.weather.WeatherResult;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.io.IOException;
 import java.net.URI;
-import java.util.List;
+import java.net.URLEncoder;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.net.http.HttpTimeoutException;
+import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
 import java.util.Optional;
-import java.util.concurrent.TimeoutException;
-import java.util.function.Function;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
-import org.springframework.web.reactive.function.client.ClientResponse;
-import org.springframework.web.reactive.function.client.WebClient;
-import org.springframework.web.util.UriBuilder;
-import reactor.core.publisher.Mono;
 
+/** 使用 X-QW-Api-Key 请求头调用和风天气 GeoAPI 及天气接口。 */
 @Slf4j
 @Component
-@RequiredArgsConstructor
 public class QWeatherClient {
 
-    public static final String ERROR_WEATHER_API_TIMEOUT = "WEATHER_API_TIMEOUT";
-    public static final String ERROR_WEATHER_API_ERROR = "WEATHER_API_ERROR";
-    public static final String ERROR_INVALID_WEATHER_RESPONSE = "INVALID_WEATHER_RESPONSE";
-
-    private static final String API_KEY_HEADER = "X-QW-Api-Key";
-    private static final String SUCCESS_CODE = "200";
-
-    private final WebClient.Builder webClientBuilder;
     private final WeatherProperties properties;
+    private final ObjectMapper objectMapper;
+    private final HttpClient httpClient;
 
-    public Optional<Place> lookupLocation(String location) {
-        GeoResponse response = get(
-                "location_lookup",
-                uriBuilder -> uriBuilder
-                        .path("/geo/v2/city/lookup")
-                        .queryParam("location", location)
-                        .build(),
-                GeoResponse.class
+    public QWeatherClient(WeatherProperties properties, ObjectMapper objectMapper) {
+        this.properties = properties;
+        this.objectMapper = objectMapper;
+        this.httpClient = HttpClient.newBuilder()
+                .connectTimeout(properties.getTimeout())
+                .followRedirects(HttpClient.Redirect.NEVER)
+                .build();
+    }
+
+    /** 解析地点后查询今天实时天气或未来逐日预报。 */
+    public WeatherResult query(String location, LocalDate requestedDate, LocalDate today) {
+        try {
+            JsonNode locationRoot = getJson(
+                    "/geo/v2/city/lookup?location=" + encode(location) + "&number=1&lang=zh",
+                    "location_lookup"
+            );
+            if (!businessSuccess(locationRoot)) {
+                return businessFailure(locationRoot);
+            }
+            JsonNode locations = locationRoot.path("location");
+            if (!locations.isArray() || locations.isEmpty()) {
+                return WeatherResult.failure("LOCATION_NOT_FOUND", "weather location was not found");
+            }
+            JsonNode selected = locations.get(0);
+            String locationId = selected.path("id").asText("");
+            if (!StringUtils.hasText(locationId)) {
+                return WeatherResult.failure("WEATHER_RESPONSE_INVALID", "weather location response is invalid");
+            }
+            String resolvedName = selected.path("name").asText(location);
+            String administrativeArea = selected.path("adm1").asText("");
+            return requestedDate.equals(today)
+                    ? currentWeather(locationId, resolvedName, administrativeArea, requestedDate)
+                    : forecastWeather(locationId, resolvedName, administrativeArea, requestedDate);
+        } catch (WeatherClientFailure failure) {
+            return WeatherResult.failure(failure.errorCode, failure.safeMessage);
+        } catch (RuntimeException exception) {
+            log.warn("QWeather request failed operation=query exceptionType={}", exception.getClass().getSimpleName());
+            log.debug("QWeather request failure detail", exception);
+            return WeatherResult.failure("WEATHER_API_ERROR", "weather service request failed");
+        }
+    }
+
+    private WeatherResult currentWeather(
+            String locationId,
+            String location,
+            String administrativeArea,
+            LocalDate date
+    ) {
+        JsonNode root = getJson(
+                "/v7/weather/now?location=" + encode(locationId) + "&lang=zh&unit=m",
+                "current_weather"
         );
-        ensureSuccessCode(response == null ? null : response.code());
-        if (response.location() == null || response.location().isEmpty()) {
+        if (!businessSuccess(root)) {
+            return businessFailure(root);
+        }
+        JsonNode now = root.path("now");
+        if (!now.isObject() || now.isEmpty()) {
+            return WeatherResult.failure("WEATHER_RESPONSE_INVALID", "current weather response is invalid");
+        }
+        return WeatherResult.current(
+                location, administrativeArea, date.toString(), now.path("obsTime").asText(""),
+                now.path("text").asText(""), now.path("temp").asText(""),
+                now.path("feelsLike").asText(""), now.path("humidity").asText(""),
+                now.path("windDir").asText(""), now.path("windScale").asText(""),
+                now.path("precip").asText("")
+        );
+    }
+
+    private WeatherResult forecastWeather(
+            String locationId,
+            String location,
+            String administrativeArea,
+            LocalDate requestedDate
+    ) {
+        JsonNode root = getJson(
+                "/v7/weather/30d?location=" + encode(locationId) + "&lang=zh&unit=m",
+                "daily_forecast"
+        );
+        if (!businessSuccess(root)) {
+            return businessFailure(root);
+        }
+        Optional<JsonNode> matchingDay = findForecastDay(root.path("daily"), requestedDate);
+        if (matchingDay.isEmpty()) {
+            return WeatherResult.failure("DATE_OUT_OF_RANGE", "requested forecast date is unavailable");
+        }
+        JsonNode day = matchingDay.get();
+        return WeatherResult.forecast(
+                location, administrativeArea, requestedDate.toString(),
+                weatherText(day.path("textDay").asText(""), day.path("textNight").asText("")),
+                day.path("tempMin").asText(""), day.path("tempMax").asText(""),
+                day.path("humidity").asText(""), day.path("windDirDay").asText(""),
+                day.path("windScaleDay").asText(""), day.path("precip").asText("")
+        );
+    }
+
+    private Optional<JsonNode> findForecastDay(JsonNode daily, LocalDate requestedDate) {
+        if (!daily.isArray()) {
             return Optional.empty();
         }
-        LocationItem item = response.location().getFirst();
-        if (!StringUtils.hasText(item.id()) || !StringUtils.hasText(item.name()) || !StringUtils.hasText(item.tz())) {
-            throw new IllegalStateException(ERROR_INVALID_WEATHER_RESPONSE);
+        for (JsonNode day : daily) {
+            if (requestedDate.toString().equals(day.path("fxDate").asText())) {
+                return Optional.of(day);
+            }
         }
-        return Optional.of(new Place(item.id(), item.name(), item.tz()));
+        return Optional.empty();
     }
 
-    public Now fetchNow(String locationId) {
-        NowResponse response = get(
-                "current_weather",
-                uriBuilder -> uriBuilder
-                        .path("/v7/weather/now")
-                        .queryParam("location", locationId)
-                        .build(),
-                NowResponse.class
-        );
-        ensureSuccessCode(response == null ? null : response.code());
-        if (response.now() == null) {
-            throw new IllegalStateException(ERROR_INVALID_WEATHER_RESPONSE);
-        }
-        NowData now = response.now();
-        return new Now(now.text(), now.temp(), now.feelsLike(), now.humidity(), now.windSpeed());
-    }
-
-    public List<Daily> fetch7DayForecast(String locationId) {
-        DailyResponse response = get(
-                "seven_day_forecast",
-                uriBuilder -> uriBuilder
-                        .path("/v7/weather/7d")
-                        .queryParam("location", locationId)
-                        .build(),
-                DailyResponse.class
-        );
-        ensureSuccessCode(response == null ? null : response.code());
-        if (response.daily() == null || response.daily().isEmpty()) {
-            throw new IllegalStateException(ERROR_INVALID_WEATHER_RESPONSE);
-        }
-        return response.daily().stream()
-                .map(item -> new Daily(
-                        item.fxDate(),
-                        item.textDay(),
-                        item.tempMin(),
-                        item.tempMax(),
-                        item.humidity(),
-                        item.pop(),
-                        item.windSpeedDay()
-                ))
-                .toList();
-    }
-
-    private <T> T get(String operation, Function<UriBuilder, URI> uriFunction, Class<T> responseType) {
-        ensureConfigured();
-        long startedAt = System.nanoTime();
-        log.info("QWeather request started operation={}", operation);
+    private JsonNode getJson(String pathAndQuery, String operation) {
+        HttpRequest request;
         try {
-            T body = webClientBuilder
-                    .baseUrl(normalizedApiHost())
-                    .build()
-                    .get()
-                    .uri(uriFunction)
-                    .header(API_KEY_HEADER, properties.getApiKey())
-                    .accept(MediaType.APPLICATION_JSON)
-                    .retrieve()
-                    .onStatus(status -> status.isError(), this::httpStatusFailure)
-                    .bodyToMono(responseType)
+            request = HttpRequest.newBuilder()
+                    .uri(URI.create(properties.normalizedApiHost() + pathAndQuery))
                     .timeout(properties.getTimeout())
-                    .block();
-            if (body == null) {
-                throw new IllegalStateException(ERROR_INVALID_WEATHER_RESPONSE);
-            }
-            log.info("QWeather request completed operation={} elapsedMs={}", operation, elapsedMillis(startedAt));
-            return body;
-        } catch (RuntimeException exception) {
-            String errorCode;
-            if (hasCause(exception, TimeoutException.class)) {
-                errorCode = ERROR_WEATHER_API_TIMEOUT;
-            } else if (exception instanceof IllegalStateException stateException && isKnownError(stateException.getMessage())) {
-                errorCode = stateException.getMessage();
-            } else {
-                errorCode = ERROR_WEATHER_API_ERROR;
-            }
-            log.warn(
-                    "QWeather request failed operation={} errorCode={} exceptionType={} elapsedMs={}",
-                    operation,
-                    errorCode,
-                    exception.getClass().getSimpleName(),
-                    elapsedMillis(startedAt)
+                    .header("Accept", "application/json")
+                    .header("X-QW-Api-Key", properties.getApiKey())
+                    .GET()
+                    .build();
+        } catch (IllegalArgumentException exception) {
+            throw new WeatherClientFailure("WEATHER_CONFIGURATION_ERROR", "QWeather API host is invalid");
+        }
+
+        long startedAt = System.nanoTime();
+        try {
+            log.info("QWeather request started operation={}", operation);
+            HttpResponse<String> response = httpClient.send(
+                    request,
+                    HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8)
             );
-            log.debug("QWeather request failure detail operation={}", operation, exception);
-            if (exception instanceof IllegalStateException stateException && errorCode.equals(stateException.getMessage())) {
-                throw stateException;
+            log.info("QWeather request completed operation={} status={} elapsedMs={}",
+                    operation, response.statusCode(), elapsedMillis(startedAt));
+            if (response.statusCode() == 429) {
+                throw new WeatherClientFailure("WEATHER_RATE_LIMITED", "weather service rate limit exceeded");
             }
-            throw new IllegalStateException(errorCode, exception);
-        }
-    }
-
-    private Mono<? extends Throwable> httpStatusFailure(ClientResponse response) {
-        return response.bodyToMono(String.class)
-                .defaultIfEmpty("")
-                .map(ignored -> new IllegalStateException(ERROR_WEATHER_API_ERROR));
-    }
-
-    private void ensureSuccessCode(String code) {
-        if (!SUCCESS_CODE.equals(code)) {
-            throw new IllegalStateException(ERROR_WEATHER_API_ERROR);
-        }
-    }
-
-    private void ensureConfigured() {
-        if (!StringUtils.hasText(properties.getApiHost()) || !StringUtils.hasText(properties.getApiKey())) {
-            throw new IllegalStateException(ERROR_WEATHER_API_ERROR);
-        }
-    }
-
-    private String normalizedApiHost() {
-        String host = properties.getApiHost().trim();
-        while (host.endsWith("/")) {
-            host = host.substring(0, host.length() - 1);
-        }
-        return host;
-    }
-
-    private boolean isKnownError(String message) {
-        return ERROR_WEATHER_API_TIMEOUT.equals(message)
-                || ERROR_WEATHER_API_ERROR.equals(message)
-                || ERROR_INVALID_WEATHER_RESPONSE.equals(message);
-    }
-
-    private boolean hasCause(Throwable throwable, Class<? extends Throwable> targetType) {
-        Throwable current = throwable;
-        while (current != null) {
-            if (targetType.isInstance(current)) {
-                return true;
+            if (response.statusCode() < 200 || response.statusCode() >= 300) {
+                throw new WeatherClientFailure("WEATHER_API_ERROR", "weather service returned an HTTP error");
             }
-            current = current.getCause();
+            return objectMapper.readTree(response.body());
+        } catch (HttpTimeoutException exception) {
+            throw new WeatherClientFailure("WEATHER_TIMEOUT", "weather service request timed out");
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            throw new WeatherClientFailure("WEATHER_API_ERROR", "weather service request was interrupted");
+        } catch (IOException exception) {
+            throw new WeatherClientFailure("WEATHER_API_ERROR", "weather service request failed");
         }
-        return false;
+    }
+
+    private boolean businessSuccess(JsonNode root) {
+        return "200".equals(root.path("code").asText());
+    }
+
+    private WeatherResult businessFailure(JsonNode root) {
+        String code = root.path("code").asText("");
+        if ("429".equals(code)) {
+            return WeatherResult.failure("WEATHER_RATE_LIMITED", "weather service rate limit exceeded");
+        }
+        if ("404".equals(code)) {
+            return WeatherResult.failure("LOCATION_NOT_FOUND", "weather location was not found");
+        }
+        return WeatherResult.failure("WEATHER_API_ERROR", "weather service returned an API error");
+    }
+
+    private String weatherText(String day, String night) {
+        if (!StringUtils.hasText(day)) {
+            return night;
+        }
+        if (!StringUtils.hasText(night) || day.equals(night)) {
+            return day;
+        }
+        return day + "转" + night;
+    }
+
+    private String encode(String value) {
+        return URLEncoder.encode(value, StandardCharsets.UTF_8).replace("+", "%20");
     }
 
     private long elapsedMillis(long startedAt) {
-        return java.time.Duration.ofNanos(System.nanoTime() - startedAt).toMillis();
+        return (System.nanoTime() - startedAt) / 1_000_000;
     }
 
-    public record Place(String id, String name, String timezone) {
-    }
+    private static final class WeatherClientFailure extends RuntimeException {
+        private final String errorCode;
+        private final String safeMessage;
 
-    public record Now(String weather, String temperature, String feelsLike, String humidity, String windSpeed) {
-    }
-
-    public record Daily(
-            String fxDate,
-            String weather,
-            String minimumTemperature,
-            String maximumTemperature,
-            String humidity,
-            String precipitationProbability,
-            String windSpeed
-    ) {
-    }
-
-    private record GeoResponse(String code, List<LocationItem> location) {
-    }
-
-    private record LocationItem(String id, String name, String tz) {
-    }
-
-    private record NowResponse(String code, NowData now) {
-    }
-
-    private record NowData(String text, String temp, String feelsLike, String humidity, String windSpeed) {
-    }
-
-    private record DailyResponse(String code, List<DailyItem> daily) {
-    }
-
-    private record DailyItem(
-            String fxDate,
-            String textDay,
-            String tempMin,
-            String tempMax,
-            String humidity,
-            String pop,
-            String windSpeedDay
-    ) {
+        private WeatherClientFailure(String errorCode, String safeMessage) {
+            super(safeMessage);
+            this.errorCode = errorCode;
+            this.safeMessage = safeMessage;
+        }
     }
 }
