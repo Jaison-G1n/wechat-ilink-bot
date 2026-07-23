@@ -7,11 +7,7 @@ import com.example.ilinkbot.db.enums.MediaType;
 import com.example.ilinkbot.db.service.ChatMessagePersistenceService;
 import com.example.ilinkbot.db.service.MediaMetadataPersistenceService;
 import com.example.ilinkbot.interaction.ProcessingKind;
-import com.example.ilinkbot.model.audio.AudioTranscodeResult;
 import com.example.ilinkbot.model.voice.GeneratedAudio;
-import com.example.ilinkbot.model.voice.GeneratedVoice;
-import com.example.ilinkbot.model.voice.NativeVoiceCapability;
-import com.example.ilinkbot.model.voice.VoiceDeliveryMode;
 import com.example.ilinkbot.model.voice.VoiceDeliveryResult;
 import com.example.ilinkbot.model.voice.VoiceReplyRequestContext;
 import com.example.ilinkbot.service.chat.ChatService;
@@ -67,8 +63,6 @@ public class VoiceReplyService {
 
     private final ChatMessagePersistenceService chatMessagePersistenceService;
 
-    private final NativeVoiceTestContextStore nativeVoiceTestContextStore;
-
     private final TextToSpeechProperties ttsProperties;
 
     private final VoiceReplyProperties voiceReplyProperties;
@@ -94,7 +88,6 @@ public class VoiceReplyService {
             AudioTranscodeService audioTranscodeService,
             WechatVoiceSendService voiceSendService,
             ChatMessagePersistenceService chatMessagePersistenceService,
-            NativeVoiceTestContextStore nativeVoiceTestContextStore,
             TextToSpeechProperties ttsProperties,
             VoiceReplyProperties voiceReplyProperties,
             WechatInteractionService wechatInteractionService,
@@ -110,7 +103,6 @@ public class VoiceReplyService {
         this.audioTranscodeService = audioTranscodeService;
         this.voiceSendService = voiceSendService;
         this.chatMessagePersistenceService = chatMessagePersistenceService;
-        this.nativeVoiceTestContextStore = nativeVoiceTestContextStore;
         this.ttsProperties = ttsProperties;
         this.voiceReplyProperties = voiceReplyProperties;
         this.wechatInteractionService = wechatInteractionService;
@@ -128,7 +120,6 @@ public class VoiceReplyService {
             AudioTranscodeService audioTranscodeService,
             WechatVoiceSendService voiceSendService,
             ChatMessagePersistenceService chatMessagePersistenceService,
-            NativeVoiceTestContextStore nativeVoiceTestContextStore,
             TextToSpeechProperties ttsProperties,
             VoiceReplyProperties voiceReplyProperties,
             WechatInteractionService wechatInteractionService,
@@ -136,7 +127,7 @@ public class VoiceReplyService {
     ) {
         this(
                 chatService, textToSpeechService, audioTranscodeService, voiceSendService,
-                chatMessagePersistenceService, nativeVoiceTestContextStore, ttsProperties, voiceReplyProperties,
+                chatMessagePersistenceService, ttsProperties, voiceReplyProperties,
                 wechatInteractionService, null, null, null, null, executor, null
         );
     }
@@ -147,7 +138,6 @@ public class VoiceReplyService {
             AudioTranscodeService audioTranscodeService,
             WechatVoiceSendService voiceSendService,
             ChatMessagePersistenceService chatMessagePersistenceService,
-            NativeVoiceTestContextStore nativeVoiceTestContextStore,
             TextToSpeechProperties ttsProperties,
             VoiceReplyProperties voiceReplyProperties,
             ThreadPoolTaskExecutor executor
@@ -158,7 +148,6 @@ public class VoiceReplyService {
                 audioTranscodeService,
                 voiceSendService,
                 chatMessagePersistenceService,
-                nativeVoiceTestContextStore,
                 ttsProperties,
                 voiceReplyProperties,
                 null,
@@ -293,19 +282,7 @@ public class VoiceReplyService {
             return;
         }
 
-        if (shouldSendAudioFile(requestContext.userId())) {
-            sendAudioFileFallback(requestContext, audio, replyText, messageId);
-            return;
-        }
-
-        sendNativeVoice(requestContext, audio, replyText, messageId);
-    }
-
-    private boolean shouldSendAudioFile(String userId) {
-        if (voiceReplyProperties.getDeliveryMode() == VoiceDeliveryMode.AUDIO_FILE_AND_TEXT) {
-            return true;
-        }
-        return nativeVoiceTestContextStore.capability(userId) == NativeVoiceCapability.NOT_RENDERED;
+        sendAudioFileFallback(requestContext, audio, replyText, messageId);
     }
 
     private void sendAudioFileFallback(
@@ -476,28 +453,6 @@ public class VoiceReplyService {
     private String videoFileName(String answerText) {
         String audioFileName = AudioFileName.generate(answerText);
         return audioFileName.substring(0, audioFileName.length() - 4) + ".mp4";
-    }
-
-    private void sendNativeVoice(
-            VoiceReplyRequestContext requestContext,
-            GeneratedAudio audio,
-            String replyText,
-            Long messageId
-    ) {
-        GeneratedVoice generatedVoice;
-        try {
-            AudioTranscodeResult normalized = audioTranscodeService.normalizeForVoice(audio);
-            generatedVoice = audioTranscodeService.encodeToSilk(normalized);
-        } catch (RuntimeException e) {
-            log.error("Voice transcode failed userId={}", requestContext.userId(), e);
-            voiceSendService.sendText(requestContext.userId(), TRANSCODE_FAILED_REPLY + "\n\n" + replyText);
-            return;
-        }
-
-        VoiceDeliveryResult result = voiceSendService.sendNativeVoice(requestContext, generatedVoice, replyText);
-        if (!result.apiAccepted() && voiceReplyProperties.isFallbackOnExplicitError()) {
-            sendAudioFileFallback(requestContext, audio, replyText, messageId);
-        }
     }
 
     private int queueSize() {

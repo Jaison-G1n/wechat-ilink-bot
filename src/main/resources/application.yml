@@ -223,12 +223,7 @@ voice-reply:
   transcode:
     enabled: true
     ffmpeg-command: ${AUDIO_FFMPEG_COMMAND:ffmpeg}
-    node-command: ${AUDIO_NODE_COMMAND:node}
-    silk-script-path: ${SILK_SCRIPT_PATH:./tools/audio-codec/silk-codec.mjs}
-    output-sample-rate: ${VOICE_OUTPUT_SAMPLE_RATE:24000}
     timeout: ${AUDIO_TRANSCODE_TIMEOUT_SECONDS:30s}
-  native-echo-test:
-    ttl: 2m
   video:
     enabled: ${VOICE_REPLY_VIDEO_ENABLED:false}
     confirmation-ttl: ${VOICE_REPLY_VIDEO_CONFIRMATION_TTL:10m}

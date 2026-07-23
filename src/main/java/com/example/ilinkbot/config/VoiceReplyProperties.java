@@ -1,6 +1,5 @@
 package com.example.ilinkbot.config;
 
-import com.example.ilinkbot.model.voice.VoiceDeliveryMode;
 import java.time.Duration;
 import lombok.Data;
 import org.springframework.boot.context.properties.ConfigurationProperties;
@@ -11,16 +10,11 @@ import org.springframework.util.unit.DataSize;
 public class VoiceReplyProperties {
 
     private boolean requestOnly = true;
-    private VoiceDeliveryMode deliveryMode = VoiceDeliveryMode.AUDIO_FILE_AND_TEXT;
-    private boolean sendTextBeforeNativeVoice = false;
     private boolean sendProcessingMessage = false;
-    private boolean fallbackOnExplicitError = true;
-    private VoiceDeliveryMode fallbackMode = VoiceDeliveryMode.AUDIO_FILE_AND_TEXT;
     private int maxDurationSeconds = 60;
     private Llm llm = new Llm();
     private Executor executor = new Executor();
     private Transcode transcode = new Transcode();
-    private NativeEchoTest nativeEchoTest = new NativeEchoTest();
     private Video video = new Video();
 
     @Data
@@ -76,15 +70,7 @@ public class VoiceReplyProperties {
     public static class Transcode {
         private boolean enabled = true;
         private String ffmpegCommand = "ffmpeg";
-        private String nodeCommand = "node";
-        private String silkScriptPath = "./tools/audio-codec/silk-codec.mjs";
-        private int outputSampleRate = 24000;
         private Duration timeout = Duration.ofSeconds(30);
-    }
-
-    @Data
-    public static class NativeEchoTest {
-        private Duration ttl = Duration.ofMinutes(2);
     }
 
     @Data

@@ -1,8 +1,0 @@
-{
-  "name": "wechat-ilink-bot-audio-codec",
-  "private": true,
-  "type": "module",
-  "dependencies": {
-    "silk-wasm": "^3.0.0"
-  }
-}

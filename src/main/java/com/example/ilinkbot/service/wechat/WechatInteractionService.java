@@ -7,10 +7,8 @@ import com.example.ilinkbot.db.enums.ChatMessageType;
 import com.example.ilinkbot.db.model.ChatMessageRecord;
 import com.example.ilinkbot.interaction.ProcessingKind;
 import com.example.ilinkbot.model.voice.GeneratedAudio;
-import com.example.ilinkbot.model.voice.GeneratedVoice;
 import com.example.ilinkbot.model.voice.VoiceDeliveryMode;
 import com.example.ilinkbot.model.voice.VoiceDeliveryResult;
-import com.example.ilinkbot.model.voice.VoiceReplyRequestContext;
 import com.example.ilinkbot.model.image.generation.GeneratedImage;
 import com.github.wechat.ilink.sdk.ILinkClient;
 import com.github.wechat.ilink.sdk.core.exception.ILinkException;
@@ -119,35 +117,6 @@ public class WechatInteractionService {
                     VoiceDeliveryMode.TEXT_ONLY,
                     "SEND_AUDIO_FILE_FAILED",
                     "sendFile failed"
-            );
-        }
-    }
-
-    public VoiceDeliveryResult sendNativeVoice(
-            VoiceReplyRequestContext requestContext,
-            GeneratedVoice generatedVoice,
-            String transcriptText
-    ) {
-        try {
-            client.sendVoice(
-                    requestContext.userId(),
-                    generatedVoice.bytes(),
-                    generatedVoice.fileName(),
-                    generatedVoice.durationMs(),
-                    generatedVoice.sampleRate(),
-                    requestContext.contextToken(),
-                    generatedVoice.encodeType(),
-                    generatedVoice.bitsPerSample(),
-                    transcriptText
-            );
-            return VoiceDeliveryResult.accepted(VoiceDeliveryMode.NATIVE_VOICE_EXPERIMENTAL);
-        } catch (IOException | RuntimeException e) {
-            log.error("Native voice send failed userId={}", requestContext.userId(), e);
-            return VoiceDeliveryResult.failed(
-                    VoiceDeliveryMode.NATIVE_VOICE_EXPERIMENTAL,
-                    VoiceDeliveryMode.AUDIO_FILE_AND_TEXT,
-                    "SEND_VOICE_FAILED",
-                    "sendVoice failed"
             );
         }
     }

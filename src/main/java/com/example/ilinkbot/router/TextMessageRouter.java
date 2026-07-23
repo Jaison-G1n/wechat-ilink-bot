@@ -15,7 +15,6 @@ import com.example.ilinkbot.model.voice.VoiceReplyRequestContext;
 import com.example.ilinkbot.model.image.generation.ImageGenerationResult;
 import com.example.ilinkbot.service.chat.AgentChatService;
 import com.example.ilinkbot.service.conversation.FollowUpConversationService;
-import com.example.ilinkbot.service.voice.NativeVoiceEchoTestService;
 import com.example.ilinkbot.service.voice.VoiceReplyService;
 import java.time.Duration;
 import java.time.Instant;
@@ -49,8 +48,6 @@ public class TextMessageRouter {
 
     private final LastReplyVoiceHandler lastReplyVoiceHandler;
 
-    private final NativeVoiceEchoTestService nativeVoiceEchoTestService;
-
     private final SemanticTextIntentDetector semanticTextIntentDetector;
 
     private final FollowUpConversationService followUpConversationService;
@@ -65,7 +62,6 @@ public class TextMessageRouter {
             VoiceReplyIntentDetector voiceReplyIntentDetector,
             VoiceReplyCommandHandler voiceReplyCommandHandler,
             LastReplyVoiceHandler lastReplyVoiceHandler,
-            NativeVoiceEchoTestService nativeVoiceEchoTestService,
             SemanticTextIntentDetector semanticTextIntentDetector,
             FollowUpConversationService followUpConversationService
     ) {
@@ -75,7 +71,6 @@ public class TextMessageRouter {
         this.voiceReplyIntentDetector = voiceReplyIntentDetector;
         this.voiceReplyCommandHandler = voiceReplyCommandHandler;
         this.lastReplyVoiceHandler = lastReplyVoiceHandler;
-        this.nativeVoiceEchoTestService = nativeVoiceEchoTestService;
         this.semanticTextIntentDetector = semanticTextIntentDetector;
         this.followUpConversationService = followUpConversationService;
     }
@@ -87,7 +82,6 @@ public class TextMessageRouter {
             VoiceReplyIntentDetector voiceReplyIntentDetector,
             VoiceReplyCommandHandler voiceReplyCommandHandler,
             LastReplyVoiceHandler lastReplyVoiceHandler,
-            NativeVoiceEchoTestService nativeVoiceEchoTestService,
             SemanticTextIntentDetector semanticTextIntentDetector
     ) {
         this(
@@ -97,7 +91,6 @@ public class TextMessageRouter {
                 voiceReplyIntentDetector,
                 voiceReplyCommandHandler,
                 lastReplyVoiceHandler,
-                nativeVoiceEchoTestService,
                 semanticTextIntentDetector,
                 null
         );
@@ -110,14 +103,6 @@ public class TextMessageRouter {
     public TextRouteResult route(String userId, String text, String contextToken, String inboundMessageId) {
         if (!StringUtils.hasText(userId) || !StringUtils.hasText(text)) {
             return TextRouteResult.ignored();
-        }
-
-        if (nativeVoiceEchoTestService.isStartCommand(text)) {
-            return TextRouteResult.handled(nativeVoiceEchoTestService.start(userId));
-        }
-        var confirmation = nativeVoiceEchoTestService.recordConfirmation(userId, text);
-        if (confirmation != null && confirmation.isPresent()) {
-            return TextRouteResult.handled(confirmation.get());
         }
 
         if (followUpConversationService != null) {

@@ -87,18 +87,6 @@ Spring Boot + wechat-ilink-sdk + 阿里云百炼大模型的微信 AI 机器人�
   -> iLink SDK sendFile()
 ```
 
-原始微信语音原样回传测试：
-
-```text
-发送“测试语音气泡”
-  -> NativeVoiceEchoTestService 记录 2 分钟测试状态
-  -> 用户发送一条微信原生语音
-  -> ILinkClient.downloadVoiceFromMessageItem()
-  -> 不转码、不改 bytes、不调用模型
-  -> 复制入站 playtime / sample_rate / encode_type / bits_per_sample / context_token
-  -> ILinkClient.sendVoice() 回传
-```
-
 ## 项目结构
 
 ```text
@@ -147,8 +135,6 @@ src/main/java/com/example/ilinkbot
 |   |   |-- TextToSpeechService.java
 |   |   |-- AudioTranscodeService.java
 |   |   |-- AudioProcessRunner.java
-|   |   |-- NativeVoiceEchoTestService.java
-|   |   |-- NativeVoiceTestContextStore.java
 |   |   `-- impl/{DashScopeTextToSpeechService,ExternalProcessAudioTranscodeService}.java
 |   `-- wechat
 |       |-- WechatInteractionService.java
@@ -460,7 +446,7 @@ ffprobe -version
 
 `TTS_VOICE_ID` 使用模型支持的内置音色名，例如 `Cherry`、`Chelsie`。不要把真实 API Key 提交到 GitHub。
 
-当前默认的 `AUDIO_FILE_AND_TEXT` 降级只依赖 FFmpeg。`tools/audio-codec` 下的 Node/silk-wasm 工具仅用于以后重新验证原生 SILK 语音方案，当前正式语音回复不会调用。
+语音回复统一使用 FFmpeg 转换为 MP3，再通过 `sendFile` 发送；不再支持原生语音气泡或 SILK 编码。
 
 ### 字幕视频配置
 
@@ -490,23 +476,6 @@ VOICE_REPLY_VIDEO_DELIVERY_MODE=AUTO
 生成前 FFprobe 会验证正式 MP3，生成后再次验证 MP4 容器、H.264/AAC 流、分辨率、像素格式和音视频时长。临时 MP3、ASS 字幕、背景副本和临时 MP4 会统一清理；校验成功后才写入 `data/media/<日期>/video/<UUID>.mp4`。数据库仅保存 MP3/MP4 相对路径、格式、大小、SHA-256、时长和编码元数据，不保存媒体字节。
 
 Windows 上若命令不可用，应把 FFmpeg 的 `bin` 目录加入 `PATH`，或分别把 `AUDIO_FFMPEG_COMMAND`、`AUDIO_FFPROBE_COMMAND` 设置为可执行文件路径。字幕乱码或缺字时，将 `VOICE_REPLY_VIDEO_FONT_FAMILY` 改为机器上已安装且 FFmpeg/libass 能找到的中文字体。真实微信客户端对原生视频的渲染仍需目标账号人工验证。
-
-### 原样回传测试
-
-用来判断当前账号是否能显示原生语音气泡：
-
-```text
-测试语音气泡
-```
-
-机器人提示后，在 2 分钟内发送一条 3 到 5 秒微信原生语音。程序会直接下载这条语音并原样 `sendVoice` 回传：不调用 ChatService、不调用 TTS、不调用音频模型、不调用 FFmpeg、不调用 silk-wasm。
-
-之后你可以回复：
-
-```text
-收到了
-没收到
-```
 
 程序只记录人工确认结果。`sendVoice` 没抛异常只能说明 API accepted，不能说明客户端已经展示成功。
 
