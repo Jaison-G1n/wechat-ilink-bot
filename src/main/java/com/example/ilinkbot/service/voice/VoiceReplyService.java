@@ -15,6 +15,7 @@ import com.example.ilinkbot.model.voice.VoiceReplyRequestContext;
 import com.example.ilinkbot.service.chat.ChatService;
 import com.example.ilinkbot.service.chat.LargeLanguageModelException;
 import com.example.ilinkbot.service.wechat.WechatInteractionService;
+import com.example.ilinkbot.db.service.BotUserPersistenceService;
 import com.example.ilinkbot.service.wechat.WechatVoiceSendService;
 import java.util.Optional;
 import java.util.concurrent.RejectedExecutionException;
@@ -59,6 +60,8 @@ public class VoiceReplyService {
 
     private final VoiceReplyProperties voiceReplyProperties;
 
+    private final BotUserPersistenceService botUserPersistenceService;
+
     private final WechatInteractionService wechatInteractionService;
 
     private final ThreadPoolTaskExecutor executor;
@@ -73,7 +76,7 @@ public class VoiceReplyService {
             NativeVoiceTestContextStore nativeVoiceTestContextStore,
             TextToSpeechProperties ttsProperties,
             VoiceReplyProperties voiceReplyProperties,
-            WechatInteractionService wechatInteractionService,
+            BotUserPersistenceService botUserPersistenceService,            WechatInteractionService wechatInteractionService,
             @Qualifier("voiceReplyExecutor") ThreadPoolTaskExecutor executor
     ) {
         this.chatService = chatService;
@@ -84,7 +87,7 @@ public class VoiceReplyService {
         this.nativeVoiceTestContextStore = nativeVoiceTestContextStore;
         this.ttsProperties = ttsProperties;
         this.voiceReplyProperties = voiceReplyProperties;
-        this.wechatInteractionService = wechatInteractionService;
+        this.botUserPersistenceService = botUserPersistenceService;        this.wechatInteractionService = wechatInteractionService;
         this.executor = executor;
     }
 
@@ -97,7 +100,7 @@ public class VoiceReplyService {
             NativeVoiceTestContextStore nativeVoiceTestContextStore,
             TextToSpeechProperties ttsProperties,
             VoiceReplyProperties voiceReplyProperties,
-            ThreadPoolTaskExecutor executor
+            BotUserPersistenceService botUserPersistenceService,            ThreadPoolTaskExecutor executor
     ) {
         this(
                 chatService,
@@ -108,6 +111,7 @@ public class VoiceReplyService {
                 nativeVoiceTestContextStore,
                 ttsProperties,
                 voiceReplyProperties,
+                botUserPersistenceService,
                 null,
                 executor
         );
@@ -223,7 +227,7 @@ public class VoiceReplyService {
                 voiceSendService.sendText(requestContext.userId(), replyText);
                 return;
             }
-            audio = textToSpeechService.synthesize(preparedText.text());
+            String preferredVoice = botUserPersistenceService.getPreferredVoice(requestContext.userId()).orElse(null);            if (preferredVoice != null && !preferredVoice.isBlank()) {                audio = textToSpeechService.synthesize(preparedText.text(), preferredVoice);            } else {                audio = textToSpeechService.synthesize(preparedText.text());            }
         } catch (RuntimeException e) {
             log.error("TTS generation failed userId={}", requestContext.userId(), e);
             voiceSendService.sendText(requestContext.userId(), TTS_FAILED_REPLY + "\n\n" + replyText);

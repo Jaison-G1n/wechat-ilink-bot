@@ -11,6 +11,9 @@ import com.example.ilinkbot.intent.SemanticTextIntentDetector;
 import com.example.ilinkbot.intent.SemanticTextIntentType;
 import com.example.ilinkbot.intent.VoiceReplyIntent;
 import com.example.ilinkbot.intent.VoiceReplyIntentDetector;
+import com.example.ilinkbot.voiceswitch.VoiceSwitchHandler;
+import com.example.ilinkbot.voiceswitch.VoiceSwitchResult;
+import com.example.ilinkbot.db.service.BotUserPersistenceService;
 import com.example.ilinkbot.intent.VoiceReplyRequestType;
 import com.example.ilinkbot.model.voice.VoiceReplyRequestContext;
 import com.example.ilinkbot.model.image.generation.ImageGenerationResult;
@@ -43,6 +46,11 @@ public class TextMessageRouter {
 
     private final NativeVoiceEchoTestService nativeVoiceEchoTestService;
 
+    private final VoiceSwitchHandler voiceSwitchHandler;
+
+    private final BotUserPersistenceService botUserPersistenceService;
+
+
     private final SemanticTextIntentDetector semanticTextIntentDetector;
 
     private final RecipeChatService recipeChatService;
@@ -62,6 +70,13 @@ public class TextMessageRouter {
         var confirmation = nativeVoiceEchoTestService.recordConfirmation(userId, text);
         if (confirmation != null && confirmation.isPresent()) {
             return TextRouteResult.handled(confirmation.get());
+        }
+
+        log.info("Checking voice switch text={}", text);
+        VoiceSwitchResult voiceSwitchResult = voiceSwitchHandler.handle(text);
+        if (voiceSwitchResult.switched()) {
+            botUserPersistenceService.updatePreferredVoice(userId, voiceSwitchResult.voiceId());
+            return TextRouteResult.handled(voiceSwitchResult.confirmationText());
         }
 
         VoiceReplyIntent voiceReplyIntent = voiceReplyIntentDetector.detect(text);

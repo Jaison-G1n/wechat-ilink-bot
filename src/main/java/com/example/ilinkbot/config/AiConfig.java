@@ -31,7 +31,6 @@ public class AiConfig {
                         OpenAiChatOptions.builder()
                                 .model("qwen3.7-plus")
                                 .temperature(0.7)
-                                .build()
                 )
                 .defaultTools(
                         weatherTool,
@@ -58,7 +57,6 @@ public class AiConfig {
                                         "qwen3.5-flash-2026-02-23"
                                 )
                                 .temperature(0.7)
-                                .build()
 
                 )
                 .build();

@@ -17,7 +17,7 @@ spring:
   ai:
     openai:
       api-key: sk-ws-H.EDXMPYY.3fCX.MEQCIBFcZ-K8cKySFy39vzNrpHxKGrLK9n1RlbIUX3C4bS9qAiB08rTdPz81P5L9GMF3Smn-oHna7LXn_YASXKREoxCakQ
-      base-url: https://dashscope.aliyuncs.com/compatible-mode
+      base-url: https://dashscope.aliyuncs.com/compatible-mode/v1
       chat:
         options:
           model: qwen3.7-plus

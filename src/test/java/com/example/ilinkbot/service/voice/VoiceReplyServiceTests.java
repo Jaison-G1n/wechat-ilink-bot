@@ -15,6 +15,7 @@ import static org.mockito.Mockito.when;
 
 import com.example.ilinkbot.config.TextToSpeechProperties;
 import com.example.ilinkbot.config.VoiceReplyProperties;
+import com.example.ilinkbot.db.service.BotUserPersistenceService;
 import com.example.ilinkbot.interaction.ProcessingKind;
 import com.example.ilinkbot.db.model.ChatMessageRecord;
 import com.example.ilinkbot.db.service.ChatMessagePersistenceService;
@@ -59,7 +60,7 @@ class VoiceReplyServiceTests {
         ChatService chatService = mock(ChatService.class);
         TextToSpeechProperties tts = ttsProperties(false, "voice-1");
         VoiceReplyService service = service(chatService, mock(TextToSpeechService.class), mock(AudioTranscodeService.class),
-                mock(WechatVoiceSendService.class), mock(ChatMessagePersistenceService.class), mock(NativeVoiceTestContextStore.class), tts, voiceProperties(VoiceDeliveryMode.AUDIO_FILE_AND_TEXT));
+                mock(WechatVoiceSendService.class), mock(ChatMessagePersistenceService.class), mock(NativeVoiceTestContextStore.class), tts, voiceProperties(VoiceDeliveryMode.AUDIO_FILE_AND_TEXT), mock(BotUserPersistenceService.class));
 
         String reply = service.answerCurrent(context("Introduce Java"));
 
@@ -72,7 +73,7 @@ class VoiceReplyServiceTests {
         ChatService chatService = mock(ChatService.class);
         TextToSpeechService ttsService = mock(TextToSpeechService.class);
         VoiceReplyService service = service(chatService, ttsService, mock(AudioTranscodeService.class),
-                mock(WechatVoiceSendService.class), mock(ChatMessagePersistenceService.class), mock(NativeVoiceTestContextStore.class), ttsProperties(true, ""), voiceProperties(VoiceDeliveryMode.AUDIO_FILE_AND_TEXT));
+                mock(WechatVoiceSendService.class), mock(ChatMessagePersistenceService.class), mock(NativeVoiceTestContextStore.class), ttsProperties(true, ""), voiceProperties(VoiceDeliveryMode.AUDIO_FILE_AND_TEXT), mock(BotUserPersistenceService.class));
 
         String reply = service.answerCurrent(context("Introduce Java"));
 
@@ -91,7 +92,7 @@ class VoiceReplyServiceTests {
         when(chatService.voiceChat("Introduce Java"))
                 .thenThrow(new LargeLanguageModelException("LLM_TIMEOUT", "timeout"));
         VoiceReplyService service = service(chatService, ttsService, transcodeService, voiceSendService, persistenceService,
-                mock(NativeVoiceTestContextStore.class), ttsProperties(true, "voice-1"), voiceProperties(VoiceDeliveryMode.AUDIO_FILE_AND_TEXT));
+                mock(NativeVoiceTestContextStore.class), ttsProperties(true, "voice-1"), voiceProperties(VoiceDeliveryMode.AUDIO_FILE_AND_TEXT), mock(BotUserPersistenceService.class));
 
         String reply = service.answerCurrent(context("Introduce Java"));
 
@@ -116,7 +117,7 @@ class VoiceReplyServiceTests {
                 .thenThrow(new LargeLanguageModelException("LLM_RATE_LIMITED", "rate limited"));
         VoiceReplyService service = service(chatService, ttsService, transcodeService, voiceSendService,
                 mock(ChatMessagePersistenceService.class), mock(NativeVoiceTestContextStore.class),
-                ttsProperties(true, "voice-1"), voiceProperties(VoiceDeliveryMode.AUDIO_FILE_AND_TEXT));
+                ttsProperties(true, "voice-1"), voiceProperties(VoiceDeliveryMode.AUDIO_FILE_AND_TEXT), mock(BotUserPersistenceService.class));
 
         assertThat(service.answerCurrent(context("Introduce Java"))).isEqualTo(VOICE_PROCESSING_REPLY);
 
@@ -141,7 +142,7 @@ class VoiceReplyServiceTests {
         when(voiceSendService.sendAudioFile(ArgumentMatchers.eq("user-1"), ArgumentMatchers.eq(mp3Audio), ArgumentMatchers.anyString()))
                 .thenReturn(VoiceDeliveryResult.accepted(VoiceDeliveryMode.AUDIO_FILE_AND_TEXT));
         VoiceReplyService service = service(chatService, ttsService, transcodeService, voiceSendService,
-                mock(ChatMessagePersistenceService.class), mock(NativeVoiceTestContextStore.class), ttsProperties(true, "voice-1"), voiceProperties(VoiceDeliveryMode.AUDIO_FILE_AND_TEXT));
+                mock(ChatMessagePersistenceService.class), mock(NativeVoiceTestContextStore.class), ttsProperties(true, "voice-1"), voiceProperties(VoiceDeliveryMode.AUDIO_FILE_AND_TEXT), mock(BotUserPersistenceService.class));
 
         String reply = service.readText(context("南京邮电大学"));
 
@@ -170,7 +171,7 @@ class VoiceReplyServiceTests {
         when(voiceSendService.sendAudioFile(ArgumentMatchers.eq("user-1"), ArgumentMatchers.eq(mp3Audio), ArgumentMatchers.anyString()))
                 .thenReturn(VoiceDeliveryResult.accepted(VoiceDeliveryMode.AUDIO_FILE_AND_TEXT));
         VoiceReplyService service = service(chatService, ttsService, transcodeService, voiceSendService, persistenceService,
-                capabilityStore, ttsProperties(true, "voice-1"), voiceProperties(VoiceDeliveryMode.NATIVE_VOICE_EXPERIMENTAL));
+                capabilityStore, ttsProperties(true, "voice-1"), voiceProperties(VoiceDeliveryMode.NATIVE_VOICE_EXPERIMENTAL), mock(BotUserPersistenceService.class));
 
         String reply = service.answerCurrent(context("Introduce Java"));
 
@@ -198,7 +199,7 @@ class VoiceReplyServiceTests {
         when(voiceSendService.sendAudioFile(ArgumentMatchers.eq("user-1"), ArgumentMatchers.eq(mp3Audio), ArgumentMatchers.anyString()))
                 .thenReturn(VoiceDeliveryResult.failed(VoiceDeliveryMode.AUDIO_FILE_AND_TEXT, VoiceDeliveryMode.TEXT_ONLY, "SEND_AUDIO_FILE_FAILED", "sendFile failed"));
         VoiceReplyService service = service(chatService, ttsService, transcodeService, voiceSendService,
-                mock(ChatMessagePersistenceService.class), capabilityStore, ttsProperties(true, "voice-1"), voiceProperties(VoiceDeliveryMode.AUDIO_FILE_AND_TEXT));
+                mock(ChatMessagePersistenceService.class), capabilityStore, ttsProperties(true, "voice-1"), voiceProperties(VoiceDeliveryMode.AUDIO_FILE_AND_TEXT), mock(BotUserPersistenceService.class));
 
         String reply = service.answerCurrent(context("Introduce Java"));
 
@@ -223,7 +224,7 @@ class VoiceReplyServiceTests {
         when(voiceSendService.sendAudioFile(ArgumentMatchers.eq("user-1"), ArgumentMatchers.eq(mp3Audio), ArgumentMatchers.anyString()))
                 .thenReturn(VoiceDeliveryResult.accepted(VoiceDeliveryMode.AUDIO_FILE_AND_TEXT));
         VoiceReplyService service = service(chatService, ttsService, transcodeService, voiceSendService,
-                mock(ChatMessagePersistenceService.class), mock(NativeVoiceTestContextStore.class), ttsProperties(true, "voice-1"), voiceProperties(VoiceDeliveryMode.AUDIO_FILE_AND_TEXT));
+                mock(ChatMessagePersistenceService.class), mock(NativeVoiceTestContextStore.class), ttsProperties(true, "voice-1"), voiceProperties(VoiceDeliveryMode.AUDIO_FILE_AND_TEXT), mock(BotUserPersistenceService.class));
 
         String reply = service.answerCurrent(context("Introduce Java"));
 
@@ -260,6 +261,7 @@ class VoiceReplyServiceTests {
                 mock(NativeVoiceTestContextStore.class),
                 ttsProperties(true, "voice-1"),
                 voiceProperties(VoiceDeliveryMode.AUDIO_FILE_AND_TEXT),
+                mock(BotUserPersistenceService.class),
                 interactionService
         );
 
@@ -284,7 +286,7 @@ class VoiceReplyServiceTests {
         when(ttsService.synthesize("Java is a programming language.")).thenReturn(wavAudio);
         when(transcodeService.convertToPlayableMp3(wavAudio)).thenThrow(new IllegalStateException("AUDIO_FFMPEG_FAILED"));
         VoiceReplyService service = service(chatService, ttsService, transcodeService, voiceSendService,
-                mock(ChatMessagePersistenceService.class), mock(NativeVoiceTestContextStore.class), ttsProperties(true, "voice-1"), voiceProperties(VoiceDeliveryMode.AUDIO_FILE_AND_TEXT));
+                mock(ChatMessagePersistenceService.class), mock(NativeVoiceTestContextStore.class), ttsProperties(true, "voice-1"), voiceProperties(VoiceDeliveryMode.AUDIO_FILE_AND_TEXT), mock(BotUserPersistenceService.class));
 
         String reply = service.answerCurrent(context("Introduce Java"));
 
@@ -312,7 +314,7 @@ class VoiceReplyServiceTests {
         when(voiceSendService.sendNativeVoice(ArgumentMatchers.any(), ArgumentMatchers.eq(voice), ArgumentMatchers.eq("Java is a programming language.")))
                 .thenReturn(VoiceDeliveryResult.accepted(VoiceDeliveryMode.NATIVE_VOICE_EXPERIMENTAL));
         VoiceReplyService service = service(chatService, ttsService, transcodeService, voiceSendService,
-                mock(ChatMessagePersistenceService.class), capabilityStore, ttsProperties(true, "voice-1"), voiceProperties(VoiceDeliveryMode.NATIVE_VOICE_EXPERIMENTAL));
+                mock(ChatMessagePersistenceService.class), capabilityStore, ttsProperties(true, "voice-1"), voiceProperties(VoiceDeliveryMode.NATIVE_VOICE_EXPERIMENTAL), mock(BotUserPersistenceService.class));
 
         String reply = service.answerCurrent(context("Introduce Java"));
 
@@ -327,7 +329,7 @@ class VoiceReplyServiceTests {
         TextToSpeechService ttsService = mock(TextToSpeechService.class);
         when(persistenceService.findLatestOutboundText("user-1")).thenReturn(Optional.<ChatMessageRecord>empty());
         VoiceReplyService service = service(mock(ChatService.class), ttsService, mock(AudioTranscodeService.class),
-                mock(WechatVoiceSendService.class), persistenceService, mock(NativeVoiceTestContextStore.class), ttsProperties(true, "voice-1"), voiceProperties(VoiceDeliveryMode.AUDIO_FILE_AND_TEXT));
+                mock(WechatVoiceSendService.class), persistenceService, mock(NativeVoiceTestContextStore.class), ttsProperties(true, "voice-1"), voiceProperties(VoiceDeliveryMode.AUDIO_FILE_AND_TEXT), mock(BotUserPersistenceService.class));
 
         String reply = service.readLastReply(context("Read last reply"));
 
@@ -343,7 +345,8 @@ class VoiceReplyServiceTests {
             ChatMessagePersistenceService persistenceService,
             NativeVoiceTestContextStore nativeVoiceTestContextStore,
             TextToSpeechProperties ttsProperties,
-            VoiceReplyProperties voiceReplyProperties
+            VoiceReplyProperties voiceReplyProperties,
+            BotUserPersistenceService botUserPersistenceService
     ) {
         return new VoiceReplyService(
                 chatService,
@@ -354,6 +357,7 @@ class VoiceReplyServiceTests {
                 nativeVoiceTestContextStore,
                 ttsProperties,
                 voiceReplyProperties,
+                botUserPersistenceService,
                 executor
         );
     }
@@ -367,6 +371,7 @@ class VoiceReplyServiceTests {
             NativeVoiceTestContextStore nativeVoiceTestContextStore,
             TextToSpeechProperties ttsProperties,
             VoiceReplyProperties voiceReplyProperties,
+            BotUserPersistenceService botUserPersistenceService,
             WechatInteractionService interactionService
     ) {
         return new VoiceReplyService(
@@ -378,6 +383,7 @@ class VoiceReplyServiceTests {
                 nativeVoiceTestContextStore,
                 ttsProperties,
                 voiceReplyProperties,
+                botUserPersistenceService,
                 interactionService,
                 executor
         );
