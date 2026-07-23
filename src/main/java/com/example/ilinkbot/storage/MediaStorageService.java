@@ -7,4 +7,5 @@ public interface MediaStorageService {
     void delete(String relativeStoragePath);
     boolean exists(String relativeStoragePath);
     Path resolve(String relativeStoragePath);
+    Path resolveExisting(String relativeStoragePath);
 }

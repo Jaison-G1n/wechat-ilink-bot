@@ -16,13 +16,15 @@ spring:
     locations: classpath:db/migration
   ai:
     openai:
-      api-key: ${DASHSCOPE_API_KEY:}
-      base-url: ${DASHSCOPE_BASE_URL:https://dashscope.aliyuncs.com/compatible-mode/v1}
+      api-key: ${DASHSCOPE_API_KEY:not-configured}
       chat:
-        completions-path: /chat/completions
-        options:
-          model: ${LLM_MODEL:qwen3.7-plus}
-          temperature: 0.7
+        api-key: ${DASHSCOPE_API_KEY:not-configured}
+        base-url: ${DASHSCOPE_BASE_URL:https://dashscope.aliyuncs.com/compatible-mode/v1}
+        model: ${LLM_MODEL:qwen3.7-plus}
+        temperature: ${LLM_TEMPERATURE:0.7}
+        timeout: ${LLM_TIMEOUT:30s}
+        max-retries: ${LLM_MAX_RETRIES:1}
+        parallel-tool-calls: false
 
 server:
   port: 8080
@@ -32,15 +34,7 @@ storage:
     root-directory: ${MEDIA_STORAGE_ROOT:./data/media}
     max-image-bytes: ${MEDIA_MAX_IMAGE_BYTES:20971520}
     max-audio-bytes: ${MEDIA_MAX_AUDIO_BYTES:52428800}
-    max-file-bytes: ${MEDIA_MAX_FILE_BYTES:20971520}
-
-file-generation:
-  enabled: ${FILE_GENERATION_ENABLED:true}
-  max-file-bytes: ${FILE_MAX_BYTES:20971520}
-  max-request-length: ${FILE_MAX_REQUEST_LENGTH:4000}
-  pdf-font-path: ${FILE_PDF_FONT_PATH:}
-  max-concurrent-jobs: ${FILE_MAX_CONCURRENT_JOBS:1}
-  queue-capacity: ${FILE_QUEUE_CAPACITY:10}
+    max-video-bytes: ${VOICE_REPLY_VIDEO_MAX_SIZE:31457280}
 
 wechat:
   interaction:
@@ -70,8 +64,8 @@ ilink:
 llm:
   api-key: ${DASHSCOPE_API_KEY:}
   base-url: ${DASHSCOPE_BASE_URL:https://dashscope.aliyuncs.com/compatible-mode/v1}
-  model: qwen3.7-plus
-  temperature: 0.7
+  model: ${LLM_MODEL:qwen3.7-plus}
+  temperature: ${LLM_TEMPERATURE:0.7}
   system-prompt: |
     你是一位温柔、成熟、耐心的知心大姐姐，名字叫“小知姐姐”。
 
@@ -109,13 +103,15 @@ llm:
     4. 不要使用空洞的鼓励，也不要居高临下地教育用户。
 
     直接输出最终回复，不展示内部推理过程。
-  timeout: 30s
+  timeout: ${LLM_TIMEOUT:30s}
 
 qweather:
-  enabled: ${QWEATHER_ENABLED:false}
   api-host: ${QWEATHER_API_HOST:}
   api-key: ${QWEATHER_API_KEY:}
-  timeout: ${QWEATHER_TIMEOUT_SECONDS:10s}
+  timeout: ${QWEATHER_TIMEOUT:10s}
+
+follow-up:
+  context-ttl: ${FOLLOW_UP_CONTEXT_TTL:10m}
 
 intent:
   model:
@@ -227,12 +223,21 @@ voice-reply:
   transcode:
     enabled: true
     ffmpeg-command: ${AUDIO_FFMPEG_COMMAND:ffmpeg}
-    node-command: ${AUDIO_NODE_COMMAND:node}
-    silk-script-path: ${SILK_SCRIPT_PATH:./tools/audio-codec/silk-codec.mjs}
-    output-sample-rate: ${VOICE_OUTPUT_SAMPLE_RATE:24000}
     timeout: ${AUDIO_TRANSCODE_TIMEOUT_SECONDS:30s}
-  native-echo-test:
-    ttl: 2m
+  video:
+    enabled: ${VOICE_REPLY_VIDEO_ENABLED:false}
+    confirmation-ttl: ${VOICE_REPLY_VIDEO_CONFIRMATION_TTL:10m}
+    width: ${VOICE_REPLY_VIDEO_WIDTH:720}
+    height: ${VOICE_REPLY_VIDEO_HEIGHT:1280}
+    frame-rate: ${VOICE_REPLY_VIDEO_FRAME_RATE:25}
+    timeout: ${VOICE_REPLY_VIDEO_TIMEOUT:60s}
+    max-size: ${VOICE_REPLY_VIDEO_MAX_SIZE:31457280}
+    background-image: ${VOICE_REPLY_VIDEO_BACKGROUND_IMAGE:classpath:/media/voice-video-background.png}
+    subtitle-font-family: ${VOICE_REPLY_VIDEO_FONT_FAMILY:Microsoft YaHei}
+    subtitle-font-size: ${VOICE_REPLY_VIDEO_FONT_SIZE:42}
+    generation-concurrency: ${VOICE_REPLY_VIDEO_CONCURRENCY:1}
+    ffprobe-command: ${AUDIO_FFPROBE_COMMAND:ffprobe}
+    delivery-mode: ${VOICE_REPLY_VIDEO_DELIVERY_MODE:AUTO}
 
 image-generation:
   model:

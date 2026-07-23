@@ -132,8 +132,12 @@ public class WechatBotService {
                 log.warn("Inbound image persistence unavailable persistenceUnavailable=true dedupUnavailable=true user={}", Integer.toHexString(userId.hashCode()));
             }
             var context = new InboundMessageContext(userId, platformMessageId, inboundId, turnId, weixinMessage.getContext_token());
+            String explicitImageInstruction = extractTextContent(items);
             wechatInteractionService.sendProcessingNotice(userId, ProcessingKind.IMAGE_UNDERSTANDING);
-            String reply = wechatInteractionService.withTyping(userId, () -> imageMessageHandler.handle(context, imageItem.get()));
+            String reply = wechatInteractionService.withTyping(
+                    userId,
+                    () -> imageMessageHandler.handle(context, imageItem.get(), explicitImageInstruction)
+            );
             sendImageReply(userId, reply);
             return;
         }

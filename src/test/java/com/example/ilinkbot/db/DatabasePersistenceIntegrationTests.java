@@ -15,6 +15,9 @@ import com.example.ilinkbot.db.service.ChatMessagePersistenceService;
 import com.example.ilinkbot.db.service.GenerationContextService;
 import com.example.ilinkbot.db.service.ImageGenerationTaskPersistenceService;
 import com.example.ilinkbot.db.service.ModelCallLogPersistenceService;
+import com.example.ilinkbot.db.service.MediaMetadataPersistenceService;
+import com.example.ilinkbot.db.enums.MediaType;
+import com.example.ilinkbot.storage.StoredMedia;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -43,6 +46,9 @@ class DatabasePersistenceIntegrationTests extends SqliteIntegrationTestBase {
 
     @Autowired
     private GenerationContextService generationContextService;
+
+    @Autowired
+    private MediaMetadataPersistenceService mediaMetadataPersistenceService;
 
     @Test
     void flywayCreatesBusinessTables() {
@@ -96,6 +102,68 @@ class DatabasePersistenceIntegrationTests extends SqliteIntegrationTestBase {
         assertThat(message.direction().name()).isEqualTo("INBOUND");
         assertThat(message.messageType().name()).isEqualTo("TEXT");
         assertThat(message.status().name()).isEqualTo("RECEIVED");
+    }
+
+    @Test
+    void savesGeneratedAudioAndVideoMetadataWithoutBinaryContent() {
+        String userId = uniqueUserId();
+        ChatMessageRecord response = chatMessagePersistenceService.saveOutboundText(userId, "语音回答内容");
+        StoredMedia audio = new StoredMedia("2026-07-22/generated-audio/audio.mp3", "audio/mpeg", "mp3", 12, "audio-sha", null, null);
+        StoredMedia video = new StoredMedia("2026-07-22/video/video.mp4", "video/mp4", "mp4", 24, "video-sha", null, null);
+
+        mediaMetadataPersistenceService.saveStoredMedia(response.id(), MediaType.GENERATED_AUDIO, audio, 5_000, null, null, "mp3", null);
+        mediaMetadataPersistenceService.saveStoredMedia(response.id(), MediaType.VIDEO, video, 5_000, 720, 1280, "aac", null);
+
+        var rows = jdbcTemplate.queryForList(
+                "SELECT media_type, storage_path, size_bytes, duration_ms FROM media_metadata WHERE message_id = ? ORDER BY id",
+                response.id()
+        );
+        assertThat(rows).hasSize(2);
+        assertThat(rows.get(0)).containsEntry("media_type", "AUDIO")
+                .containsEntry("storage_path", audio.relativeStoragePath());
+        assertThat(rows.get(1)).containsEntry("media_type", "VIDEO")
+                .containsEntry("storage_path", video.relativeStoragePath());
+        assertThat(rows.get(1)).doesNotContainKeys("bytes", "absolute_path");
+    }
+
+    @Test
+    void recentTextConversationIsOrderedFilteredAndExcludesCurrentInbound() {
+        String ilinkUserId = uniqueUserId();
+        String previousMessageId = "message-" + UUID.randomUUID();
+        String currentMessageId = "message-" + UUID.randomUUID();
+        chatMessagePersistenceService.saveInboundIfAbsent(
+                ilinkUserId,
+                previousMessageId,
+                UUID.randomUUID().toString(),
+                com.example.ilinkbot.db.enums.ChatMessageType.TEXT,
+                "南京邮电大学"
+        );
+        chatMessagePersistenceService.saveOutboundText(
+                ilinkUserId,
+                "怎么啦？提到南京邮电大学，是想查天气还是聊学校？"
+        );
+        chatMessagePersistenceService.saveFailedOutboundText(ilinkUserId, "这条发送失败", "network error");
+        chatMessagePersistenceService.saveInboundIfAbsent(
+                ilinkUserId,
+                currentMessageId,
+                UUID.randomUUID().toString(),
+                com.example.ilinkbot.db.enums.ChatMessageType.TEXT,
+                "那边天气咋样"
+        );
+        chatMessagePersistenceService.saveInboundText(uniqueUserId(), "其他用户消息");
+
+        var history = chatMessagePersistenceService.findRecentTextConversation(
+                ilinkUserId,
+                currentMessageId,
+                20
+        );
+
+        assertThat(history)
+                .extracting(ChatMessageRecord::content)
+                .containsExactly(
+                        "南京邮电大学",
+                        "怎么啦？提到南京邮电大学，是想查天气还是聊学校？"
+                );
     }
 
     @Test
