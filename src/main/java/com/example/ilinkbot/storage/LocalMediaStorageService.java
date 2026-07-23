@@ -106,10 +106,12 @@ public class LocalMediaStorageService implements MediaStorageService {
         if (isImage(type)) return properties.getMaxImageBytes();
         if (isAudio(type)) return properties.getMaxAudioBytes();
         if (type == MediaType.VIDEO) return properties.getMaxVideoBytes();
+        if (type == MediaType.FILE) return properties.getMaxFileBytes();
         throw new IllegalArgumentException("unsupported media type");
     }
-    private String directory(MediaType type) { return switch (type) { case IMAGE -> "image"; case AUDIO -> "audio"; case GENERATED_IMAGE -> "generated-image"; case GENERATED_AUDIO -> "generated-audio"; case VIDEO -> "video"; }; }
+    private String directory(MediaType type) { return switch (type) { case IMAGE -> "image"; case AUDIO -> "audio"; case GENERATED_IMAGE -> "generated-image"; case GENERATED_AUDIO -> "generated-audio"; case VIDEO -> "video"; case FILE -> "file"; }; }
     private Detected detect(byte[] b, String declared, MediaType type) {
+        if (type == MediaType.FILE) return detectFile(declared);
         Detected detected = null;
         if (b.length >= 8 && b[0] == (byte) 0x89 && b[1] == 'P' && b[2] == 'N' && b[3] == 'G') detected = new Detected("image/png", "png", Kind.IMAGE);
         else if (b.length >= 3 && b[0] == (byte) 0xFF && b[1] == (byte) 0xD8 && b[2] == (byte) 0xFF) detected = new Detected("image/jpeg", "jpg", Kind.IMAGE);
@@ -125,7 +127,16 @@ public class LocalMediaStorageService implements MediaStorageService {
         }
         return detected;
     }
+    private Detected detectFile(String declared) {
+        String mime = declared == null ? "" : declared.toLowerCase();
+        if (mime.contains("wordprocessingml")) return new Detected("application/vnd.openxmlformats-officedocument.wordprocessingml.document", "docx", Kind.FILE);
+        if (mime.contains("spreadsheetml")) return new Detected("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "xlsx", Kind.FILE);
+        if (mime.contains("pdf")) return new Detected("application/pdf", "pdf", Kind.FILE);
+        if (mime.contains("markdown")) return new Detected("text/markdown; charset=UTF-8", "md", Kind.FILE);
+        if (mime.contains("text/plain")) return new Detected("text/plain; charset=UTF-8", "txt", Kind.FILE);
+        return new Detected("application/octet-stream", "bin", Kind.FILE);
+    }
     private String sha256(byte[] bytes) { try { return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes)); } catch (NoSuchAlgorithmException e) { throw new IllegalStateException(e); } }
-    private enum Kind { IMAGE, AUDIO, VIDEO }
+    private enum Kind { IMAGE, AUDIO, VIDEO, FILE }
     private record Detected(String mimeType, String extension, Kind kind) { }
 }

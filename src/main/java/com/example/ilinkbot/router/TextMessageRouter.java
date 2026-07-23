@@ -1,6 +1,7 @@
 package com.example.ilinkbot.router;
 
 import com.example.ilinkbot.handler.LastReplyVoiceHandler;
+import com.example.ilinkbot.handler.FileGenerationCommandHandler;
 import com.example.ilinkbot.handler.VoiceReplyCommandHandler;
 import com.example.ilinkbot.handler.ImageGenerationCommandHandler;
 import com.example.ilinkbot.intent.AudioIntentDetector;
@@ -52,6 +53,8 @@ public class TextMessageRouter {
 
     private final FollowUpConversationService followUpConversationService;
 
+    private final FileGenerationCommandHandler fileGenerationCommandHandler;
+
     private final ConcurrentMap<String, Instant> pendingVoiceQuestions = new ConcurrentHashMap<>();
 
     @Autowired
@@ -63,7 +66,8 @@ public class TextMessageRouter {
             VoiceReplyCommandHandler voiceReplyCommandHandler,
             LastReplyVoiceHandler lastReplyVoiceHandler,
             SemanticTextIntentDetector semanticTextIntentDetector,
-            FollowUpConversationService followUpConversationService
+            FollowUpConversationService followUpConversationService,
+            FileGenerationCommandHandler fileGenerationCommandHandler
     ) {
         this.imageGenerationCommandHandler = imageGenerationCommandHandler;
         this.agentChatService = agentChatService;
@@ -73,6 +77,7 @@ public class TextMessageRouter {
         this.lastReplyVoiceHandler = lastReplyVoiceHandler;
         this.semanticTextIntentDetector = semanticTextIntentDetector;
         this.followUpConversationService = followUpConversationService;
+        this.fileGenerationCommandHandler = fileGenerationCommandHandler;
     }
 
     public TextMessageRouter(
@@ -92,6 +97,7 @@ public class TextMessageRouter {
                 voiceReplyCommandHandler,
                 lastReplyVoiceHandler,
                 semanticTextIntentDetector,
+                null,
                 null
         );
     }
@@ -163,6 +169,11 @@ public class TextMessageRouter {
             return TextRouteResult.handled(result.reply());
         }
 
+        if (fileGenerationCommandHandler != null && fileGenerationCommandHandler.supports(text)) {
+            var result = fileGenerationCommandHandler.handle(userId, text);
+            return TextRouteResult.handled(result.reply());
+        }
+
         TextRouteResult semanticResult = routeBySemanticIntent(userId, text, contextToken, inboundMessageId);
         if (semanticResult.handled()) {
             return semanticResult;
@@ -193,6 +204,7 @@ public class TextMessageRouter {
             case VOICE_REPLY -> routeSemanticVoiceReply(userId, text, intent, contextToken, inboundMessageId);
             case READ_LAST_REPLY -> routeSemanticReadLastReply(userId, text, contextToken, inboundMessageId);
             case IMAGE_GENERATION -> routeSemanticImageGeneration(userId, text, intent);
+            case FILE_GENERATION -> routeSemanticFileGeneration(userId, text, intent);
             case AUDIO_ANALYSIS_PENDING -> routeSemanticAudioPending(userId, text, intent);
             case CHAT, UNKNOWN -> TextRouteResult.ignored();
         };
@@ -236,6 +248,14 @@ public class TextMessageRouter {
                 userId,
                 new ImageGenerationIntent(intent.effectiveText(text), false)
         );
+        return TextRouteResult.handled(result.reply());
+    }
+
+    private TextRouteResult routeSemanticFileGeneration(String userId, String text, SemanticTextIntent intent) {
+        if (fileGenerationCommandHandler == null) {
+            return TextRouteResult.ignored();
+        }
+        var result = fileGenerationCommandHandler.handle(userId, intent.effectiveText(text));
         return TextRouteResult.handled(result.reply());
     }
 

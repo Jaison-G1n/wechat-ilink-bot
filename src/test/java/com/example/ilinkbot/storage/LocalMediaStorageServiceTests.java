@@ -73,6 +73,30 @@ class LocalMediaStorageServiceTests {
         ))).isInstanceOf(IllegalArgumentException.class);
     }
 
+    @Test
+    void storesGeneratedFileUsingDeclaredMimeTypeAndFileLimit() throws Exception {
+        LocalMediaStorageService service = service();
+        byte[] document = {1, 2, 3, 4};
+
+        StoredMedia stored = service.store(new MediaStorageRequest(
+                document,
+                MediaType.FILE,
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                Instant.parse("2026-07-23T00:00:00Z")
+        ));
+
+        assertThat(stored.relativeStoragePath()).matches("2026-07-23/file/[0-9a-f-]+\\.docx");
+        assertThat(stored.mimeType()).isEqualTo("application/vnd.openxmlformats-officedocument.wordprocessingml.document");
+        assertThat(Files.readAllBytes(service.resolveExisting(stored.relativeStoragePath()))).containsExactly(document);
+
+        MediaStorageProperties small = new MediaStorageProperties();
+        small.setRootDirectory(directory.resolve("small-file").toString());
+        small.setMaxFileBytes(document.length - 1L);
+        assertThatThrownBy(() -> new LocalMediaStorageService(small).store(new MediaStorageRequest(
+                document, MediaType.FILE, "application/pdf", Instant.now()
+        ))).isInstanceOf(IllegalArgumentException.class);
+    }
+
     private LocalMediaStorageService service() { MediaStorageProperties properties = new MediaStorageProperties(); properties.setRootDirectory(directory.toString()); return new LocalMediaStorageService(properties); }
     private byte[] pngBytes() throws Exception { ByteArrayOutputStream output = new ByteArrayOutputStream(); javax.imageio.ImageIO.write(new BufferedImage(2, 3, BufferedImage.TYPE_INT_RGB), "png", output); return output.toByteArray(); }
     private byte[] minimalMp4() { return new byte[]{0, 0, 0, 24, 'f', 't', 'y', 'p', 'i', 's', 'o', 'm', 0, 0, 0, 0, 'i', 's', 'o', 'm', 'm', 'p', '4', '2'}; }

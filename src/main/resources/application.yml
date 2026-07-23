@@ -35,6 +35,15 @@ storage:
     max-image-bytes: ${MEDIA_MAX_IMAGE_BYTES:20971520}
     max-audio-bytes: ${MEDIA_MAX_AUDIO_BYTES:52428800}
     max-video-bytes: ${VOICE_REPLY_VIDEO_MAX_SIZE:31457280}
+    max-file-bytes: ${MEDIA_MAX_FILE_BYTES:20971520}
+
+file-generation:
+  enabled: ${FILE_GENERATION_ENABLED:true}
+  max-file-bytes: ${FILE_MAX_BYTES:20971520}
+  max-request-length: ${FILE_MAX_REQUEST_LENGTH:4000}
+  pdf-font-path: ${FILE_PDF_FONT_PATH:}
+  max-concurrent-jobs: ${FILE_MAX_CONCURRENT_JOBS:1}
+  queue-capacity: ${FILE_QUEUE_CAPACITY:10}
 
 wechat:
   interaction:

@@ -34,6 +34,7 @@ public class MediaMetadataPersistenceService {
             case IMAGE, GENERATED_IMAGE -> "IMAGE";
             case AUDIO, GENERATED_AUDIO -> "AUDIO";
             case VIDEO -> "VIDEO";
+            case FILE -> "FILE";
         };
         jdbc.update("""
                 INSERT INTO media_metadata (
