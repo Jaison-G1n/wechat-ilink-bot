@@ -76,7 +76,7 @@ public class ILinkClientConfig {
 
                     @Override
                     public void onHeartbeatFailure(Throwable throwable) {
-                        log.error("微信 iLink 心跳失败", throwable);
+                        log.warn("微信 iLink 心跳失败，稍后重试");
                     }
                 })
                 .onDisconnect(new OnDisconnectListener() {

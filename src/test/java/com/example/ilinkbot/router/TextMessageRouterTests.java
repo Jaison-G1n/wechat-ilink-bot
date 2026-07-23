@@ -7,6 +7,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.example.ilinkbot.handler.ImageGenerationCommandHandler;
+import com.example.ilinkbot.handler.FileGenerationCommandHandler;
 import com.example.ilinkbot.handler.LastReplyVoiceHandler;
 import com.example.ilinkbot.handler.VoiceReplyCommandHandler;
 import com.example.ilinkbot.intent.AudioIntentDetector;
@@ -16,6 +17,7 @@ import com.example.ilinkbot.intent.SemanticTextIntentDetector;
 import com.example.ilinkbot.intent.SemanticTextIntentType;
 import com.example.ilinkbot.intent.VoiceReplyIntentDetector;
 import com.example.ilinkbot.model.image.generation.ImageGenerationResult;
+import com.example.ilinkbot.model.file.FileGenerationResult;
 import com.example.ilinkbot.service.chat.AgentChatService;
 import org.junit.jupiter.api.Test;
 
@@ -37,6 +39,33 @@ class TextMessageRouterTests {
         assertThat(router(imageHandler, chatService, mock(AudioIntentDetector.class)).route("user-1", "\u751f\u56fe\uff1a\u732b").reply())
                 .isEqualTo("\u6b63\u5728\u751f\u6210");
         verify(chatService, never()).chat("user-1", "\u751f\u56fe\uff1a\u732b", null);
+    }
+
+    @Test
+    void fileCommandWinsWhenItAlsoMatchesImageGeneration() {
+        String request = "\u5e2e\u6211\u751f\u6210\u4e00\u4e2aPDF\u6587\u4ef6";
+        ImageGenerationCommandHandler imageHandler = mock(ImageGenerationCommandHandler.class);
+        FileGenerationCommandHandler fileHandler = mock(FileGenerationCommandHandler.class);
+        SemanticTextIntentDetector semanticDetector = mock(SemanticTextIntentDetector.class);
+        when(imageHandler.supports("user-1", request)).thenReturn(true);
+        when(fileHandler.supports(request)).thenReturn(true);
+        when(fileHandler.handle("user-1", request)).thenReturn(new FileGenerationResult(true, "\u6b63\u5728\u751f\u6210\u6587\u4ef6"));
+        when(semanticDetector.detect(request)).thenReturn(SemanticTextIntent.chat());
+        TextMessageRouter router = new TextMessageRouter(
+                imageHandler,
+                mock(AgentChatService.class),
+                mock(AudioIntentDetector.class),
+                new VoiceReplyIntentDetector(),
+                mock(VoiceReplyCommandHandler.class),
+                mock(LastReplyVoiceHandler.class),
+                semanticDetector,
+                null,
+                fileHandler
+        );
+
+        assertThat(router.route("user-1", request).reply()).isEqualTo("\u6b63\u5728\u751f\u6210\u6587\u4ef6");
+        verify(fileHandler).handle("user-1", request);
+        verify(imageHandler, never()).handle("user-1", request);
     }
 
     @Test

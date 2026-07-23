@@ -4,6 +4,7 @@ import com.example.ilinkbot.config.WeatherProperties;
 import com.example.ilinkbot.model.weather.WeatherResult;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.net.URI;
 import java.net.URLEncoder;
@@ -13,7 +14,9 @@ import java.net.http.HttpResponse;
 import java.net.http.HttpTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
+import java.util.Locale;
 import java.util.Optional;
+import java.util.zip.GZIPInputStream;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
@@ -141,6 +144,7 @@ public class QWeatherClient {
                     .uri(URI.create(properties.normalizedApiHost() + pathAndQuery))
                     .timeout(properties.getTimeout())
                     .header("Accept", "application/json")
+                    .header("Accept-Encoding", "gzip, identity")
                     .header("X-QW-Api-Key", properties.getApiKey())
                     .GET()
                     .build();
@@ -151,9 +155,9 @@ public class QWeatherClient {
         long startedAt = System.nanoTime();
         try {
             log.info("QWeather request started operation={}", operation);
-            HttpResponse<String> response = httpClient.send(
+            HttpResponse<byte[]> response = httpClient.send(
                     request,
-                    HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8)
+                    HttpResponse.BodyHandlers.ofByteArray()
             );
             log.info("QWeather request completed operation={} status={} elapsedMs={}",
                     operation, response.statusCode(), elapsedMillis(startedAt));
@@ -163,7 +167,12 @@ public class QWeatherClient {
             if (response.statusCode() < 200 || response.statusCode() >= 300) {
                 throw new WeatherClientFailure("WEATHER_API_ERROR", "weather service returned an HTTP error");
             }
-            return objectMapper.readTree(response.body());
+            JsonNode root = objectMapper.readTree(decodeBody(response));
+            String businessCode = root.path("code").asText("");
+            if (StringUtils.hasText(businessCode) && !"200".equals(businessCode)) {
+                log.warn("QWeather request returned API error operation={} code={}", operation, businessCode);
+            }
+            return root;
         } catch (HttpTimeoutException exception) {
             throw new WeatherClientFailure("WEATHER_TIMEOUT", "weather service request timed out");
         } catch (InterruptedException exception) {
@@ -172,6 +181,26 @@ public class QWeatherClient {
         } catch (IOException exception) {
             throw new WeatherClientFailure("WEATHER_API_ERROR", "weather service request failed");
         }
+    }
+
+    private String decodeBody(HttpResponse<byte[]> response) throws IOException {
+        byte[] body = response.body();
+        if (isGzipEncoded(response) || isGzip(body)) {
+            try (GZIPInputStream gzipInputStream = new GZIPInputStream(new ByteArrayInputStream(body))) {
+                return new String(gzipInputStream.readAllBytes(), StandardCharsets.UTF_8);
+            }
+        }
+        return new String(body, StandardCharsets.UTF_8);
+    }
+
+    private boolean isGzipEncoded(HttpResponse<?> response) {
+        return response.headers().firstValue("content-encoding")
+                .map(value -> value.toLowerCase(Locale.ROOT).contains("gzip"))
+                .orElse(false);
+    }
+
+    private boolean isGzip(byte[] body) {
+        return body.length >= 2 && (body[0] & 0xff) == 0x1f && (body[1] & 0xff) == 0x8b;
     }
 
     private boolean businessSuccess(JsonNode root) {

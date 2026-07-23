@@ -104,12 +104,12 @@ class ImageGenerationCommandHandlerTests {
         ImageGenerationModelProperties properties = properties();
         ImageGenerationCommandHandler handler = new ImageGenerationCommandHandler(service, new ImageGenerationIntentDetector(properties), properties, executor);
 
-        ImageGenerationResult result = handler.handle("user-1", "帮我生成绫波丽");
+        ImageGenerationResult result = handler.handle("user-1", "帮我生成一张绫波丽的照片");
 
-        assertThat(handler.supports("帮我生成绫波丽")).isTrue();
+        assertThat(handler.supports("帮我生成一张绫波丽的照片")).isTrue();
         assertThat(result.reply()).isEqualTo("正在生图中，请稍等一下。");
         waitUntilExecutorIdle();
-        verify(service).generateAndSend("user-1", "绫波丽", null);
+        verify(service).generateAndSend("user-1", "绫波丽的照片", null);
     }
 
     @Test
@@ -118,12 +118,12 @@ class ImageGenerationCommandHandlerTests {
         ImageGenerationModelProperties properties = properties();
         ImageGenerationCommandHandler handler = new ImageGenerationCommandHandler(service, new ImageGenerationIntentDetector(properties), properties, executor);
 
-        handler.handle("user-1", "帮我生成绫波丽");
+        handler.handle("user-1", "帮我生成一张绫波丽的照片");
         waitUntilExecutorIdle();
-        handler.handle("user-1", "帮我生成她在沙滩上的照片");
+        handler.handle("user-1", "帮我生成一张她在沙滩上的照片");
 
         waitUntilExecutorIdle();
-        verify(service).generateAndSend("user-1", "绫波丽", null);
+        verify(service).generateAndSend("user-1", "绫波丽的照片", null);
         verify(service).generateAndSend("user-1", "绫波丽在沙滩上的照片", null);
     }
 
@@ -133,13 +133,13 @@ class ImageGenerationCommandHandlerTests {
         ImageGenerationModelProperties properties = properties();
         ImageGenerationCommandHandler handler = new ImageGenerationCommandHandler(service, new ImageGenerationIntentDetector(properties), properties, executor);
 
-        handler.handle("user-1", "帮我生成绫波丽");
+        handler.handle("user-1", "帮我生成一张绫波丽的照片");
         waitUntilExecutorIdle();
         handler.handle("user-1", "把它改成在沙滩上");
 
         waitUntilExecutorIdle();
-        verify(service).generateAndSend("user-1", "绫波丽", null);
-        verify(service).generateAndSend("user-1", "绫波丽，改成在沙滩上", null);
+        verify(service).generateAndSend("user-1", "绫波丽的照片", null);
+        verify(service).generateAndSend("user-1", "绫波丽的照片，改成在沙滩上", null);
     }
 
     @Test
@@ -183,6 +183,8 @@ class ImageGenerationCommandHandlerTests {
 
         assertThat(handler.supports("帮我生成日报")).isFalse();
         assertThat(handler.supports("帮我生成一段代码")).isFalse();
+        assertThat(handler.supports("帮我生成一个文件")).isFalse();
+        assertThat(handler.supports("帮我生成绫波丽")).isFalse();
     }
 
     private ImageGenerationModelProperties properties() {
