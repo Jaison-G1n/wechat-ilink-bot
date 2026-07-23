@@ -78,6 +78,29 @@ public class VoiceReplyIntentDetector {
             "tts是什么"
     );
 
+    private static final List<String> SUBTITLE_VIDEO_SUFFIXES = List.of(
+            "并帮我生成一个带字幕的视频",
+            "同时帮我生成一个带字幕的视频",
+            "然后帮我生成一个带字幕的视频",
+            "并生成一个带字幕的视频",
+            "同时生成一个带字幕的视频",
+            "然后生成一个带字幕的视频",
+            "再帮我生成带字幕的视频",
+            "并帮我生成带字幕的视频",
+            "同时帮我生成带字幕的视频",
+            "并生成带字幕的视频",
+            "同时生成带字幕的视频",
+            "然后生成带字幕的视频",
+            "并生成视频字幕",
+            "同时生成视频字幕",
+            "然后生成视频字幕",
+            "再生成视频字幕",
+            "并生成字幕视频",
+            "同时生成字幕视频",
+            "然后生成字幕视频",
+            "再生成字幕视频"
+    );
+
     public VoiceReplyIntent detect(String text) {
         if (!StringUtils.hasText(text)) {
             return VoiceReplyIntent.none();
@@ -99,7 +122,8 @@ public class VoiceReplyIntentDetector {
 
         for (String prefix : PREFIXES) {
             if (trimmed.startsWith(prefix)) {
-                return VoiceReplyIntent.answerCurrent(cleanedAfterPrefix(trimmed, prefix));
+                ParsedVoiceRequest request = parseSubtitleVideoRequest(cleanedAfterPrefix(trimmed, prefix));
+                return VoiceReplyIntent.answerCurrent(request.text(), request.subtitleVideoRequested());
             }
         }
 
@@ -121,8 +145,9 @@ public class VoiceReplyIntentDetector {
             }
             String content = cleanedAfterPrefix(text, prefix);
             content = removeReadTextSuffix(content);
-            if (StringUtils.hasText(content)) {
-                return VoiceReplyIntent.readText(content);
+            ParsedVoiceRequest request = parseSubtitleVideoRequest(content);
+            if (StringUtils.hasText(request.text())) {
+                return VoiceReplyIntent.readText(request.text(), request.subtitleVideoRequested());
             }
         }
         return VoiceReplyIntent.none();
@@ -148,5 +173,19 @@ public class VoiceReplyIntentDetector {
         return text.replaceAll("^[\\s，。！？；：、,.!?;:]+", "")
                 .replaceAll("[\\s，。！？；：、,.!?;:]+$", "")
                 .trim();
+    }
+
+    private ParsedVoiceRequest parseSubtitleVideoRequest(String text) {
+        String trimmed = text.trim();
+        for (String suffix : SUBTITLE_VIDEO_SUFFIXES) {
+            if (trimmed.endsWith(suffix)) {
+                String question = trimmed.substring(0, trimmed.length() - suffix.length());
+                return new ParsedVoiceRequest(trimWrappingPunctuation(question), true);
+            }
+        }
+        return new ParsedVoiceRequest(trimmed, false);
+    }
+
+    private record ParsedVoiceRequest(String text, boolean subtitleVideoRequested) {
     }
 }

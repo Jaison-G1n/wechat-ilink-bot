@@ -9,23 +9,10 @@ import java.util.List;
 @AllArgsConstructor
 public class RecipeContext {
 
-
     private Integer peopleCount;
-
-
     private Double budget;
-
-
     private String taste;
-
-
     private String avoidFood;
-
-
     private String dishRequirement;
-
-
     private List<PantryItem> pantry;
-
-
 }

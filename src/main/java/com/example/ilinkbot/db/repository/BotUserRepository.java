@@ -98,9 +98,7 @@ public class BotUserRepository {
     private BotUserRecord mapRow(ResultSet rs, int rowNum) throws SQLException {
         return new BotUserRecord(
                 rs.getLong("id"),
-
                 rs.getString("ilink_user_id"),
-
                 rs.getString("nickname"),
                 BotUserStatus.valueOf(rs.getString("status")),
                 DbTime.getOffsetDateTime(rs, "first_seen_at"),

@@ -10,27 +10,15 @@ import org.springframework.stereotype.Service;
 @RequiredArgsConstructor
 public class RecipeRequirementSaveService {
 
-
     private final JdbcTemplate jdbcTemplate;
 
-
-
-    public Long save(UserRecipeRequest request){
-
-
+    public Long save(UserRecipeRequest request) {
         jdbcTemplate.update(
                 """
                 insert into cooking_requirement
-                (
-                people_count,
-                budget,
-                taste,
-                avoid_food,
-                dish_requirement
-                )
+                (people_count, budget, taste, avoid_food, dish_requirement)
                 values(?,?,?,?,?)
                 """,
-
                 request.getPeopleCount(),
                 request.getBudget(),
                 request.getTaste(),
@@ -38,40 +26,21 @@ public class RecipeRequirementSaveService {
                 request.getDishRequirement()
         );
 
+        Long id = jdbcTemplate.queryForObject("select last_insert_rowid()", Long.class);
 
-        Long id =
-                jdbcTemplate.queryForObject(
-                        "select last_insert_rowid()",
-                        Long.class
-                );
-
-
-
-        for(PantryItem item:request.getPantry()){
-
-
+        for (PantryItem item : request.getPantry()) {
             jdbcTemplate.update(
                     """
                     insert into recipe_pantry
-                    (
-                    requirement_id,
-                    name,
-                    quantity
-                    )
+                    (requirement_id, name, quantity)
                     values(?,?,?)
                     """,
-
                     id,
                     item.getName(),
                     item.getQuantity()
             );
-
         }
 
-
         return id;
-
     }
-
-
 }

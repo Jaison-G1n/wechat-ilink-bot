@@ -112,6 +112,44 @@ public class ChatMessageRepository {
         return messages.stream().findFirst();
     }
 
+    public List<ChatMessageRecord> findRecentTextConversation(
+            long userId,
+            String excludedExternalMessageId,
+            int limit
+    ) {
+        MapSqlParameterSource params = new MapSqlParameterSource()
+                .addValue("userId", userId)
+                .addValue("excludedExternalMessageId", excludedExternalMessageId)
+                .addValue("limit", limit);
+        return jdbcTemplate.query(
+                """
+                        SELECT *
+                        FROM (
+                            SELECT *
+                            FROM chat_message
+                            WHERE user_id = :userId
+                              AND message_type = 'TEXT'
+                              AND content IS NOT NULL
+                              AND TRIM(content) <> ''
+                              AND (
+                                  (direction = 'INBOUND' AND status = 'RECEIVED')
+                                  OR (direction = 'OUTBOUND' AND status = 'SENT')
+                              )
+                              AND (
+                                  :excludedExternalMessageId IS NULL
+                                  OR external_message_id IS NULL
+                                  OR external_message_id <> :excludedExternalMessageId
+                              )
+                            ORDER BY created_at DESC, id DESC
+                            LIMIT :limit
+                        ) recent
+                        ORDER BY created_at ASC, id ASC
+                        """,
+                params,
+                this::mapRow
+        );
+    }
+
     private ChatMessageRecord mapRow(ResultSet rs, int rowNum) throws SQLException {
         return new ChatMessageRecord(
                 rs.getLong("id"),

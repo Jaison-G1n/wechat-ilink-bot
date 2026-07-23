@@ -34,7 +34,6 @@ public class BotUserPersistenceService {
         }
         return botUserRepository.findByIlinkUserId(ilinkUserId);
     }
-
     @Transactional
     public void updatePreferredVoice(String ilinkUserId, String voiceId) {
         if (!StringUtils.hasText(ilinkUserId) || !StringUtils.hasText(voiceId)) {
