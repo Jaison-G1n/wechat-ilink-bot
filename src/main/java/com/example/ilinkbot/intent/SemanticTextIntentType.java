@@ -8,5 +8,6 @@ public enum SemanticTextIntentType {
     IMAGE_GENERATION,
     FILE_GENERATION,
     AUDIO_ANALYSIS_PENDING,
+    RECIPE,
     UNKNOWN
 }

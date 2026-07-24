@@ -34,4 +34,19 @@ public class BotUserPersistenceService {
         }
         return botUserRepository.findByIlinkUserId(ilinkUserId);
     }
+    @Transactional
+    public void updatePreferredVoice(String ilinkUserId, String voiceId) {
+        if (!StringUtils.hasText(ilinkUserId) || !StringUtils.hasText(voiceId)) {
+            return;
+        }
+        botUserRepository.updatePreferredVoice(ilinkUserId, voiceId);
+    }
+
+    @Transactional(readOnly = true)
+    public Optional<String> getPreferredVoice(String ilinkUserId) {
+        if (!StringUtils.hasText(ilinkUserId)) {
+            return Optional.empty();
+        }
+        return botUserRepository.findPreferredVoiceByIlinkUserId(ilinkUserId);
+    }
 }

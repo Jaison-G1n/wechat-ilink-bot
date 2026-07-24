@@ -14,36 +14,14 @@ import org.springframework.util.StringUtils;
 public class ImageGenerationIntentDetector {
 
     private static final List<String> NATURAL_PREFIXES = List.of(
-            "帮我生成",
-            "帮我画",
-            "给我生成",
-            "给我画",
+            "帮我生成一张",
+            "给我生成一张",
+            "帮我画一张",
+            "给我画一张",
             "生成图片",
             "生成照片",
             "生成一张",
-            "画一张",
-            "画一个",
-            "画一下"
-    );
-
-    private static final List<String> NON_IMAGE_HINTS = List.of(
-            "代码",
-            "日报",
-            "周报",
-            "文章",
-            "作文",
-            "文案",
-            "报告",
-            "总结",
-            "介绍",
-            "故事",
-            "台词",
-            "回复",
-            "邮件",
-            "简历",
-            "标题",
-            "大纲",
-            "方案"
+            "画一张"
     );
 
     private final ImageGenerationModelProperties properties;
@@ -94,10 +72,6 @@ public class ImageGenerationIntentDetector {
     }
 
     private Optional<ImageGenerationIntent> detectNatural(String userId, String text) {
-        if (looksLikeNonImageGeneration(text)) {
-            return Optional.empty();
-        }
-
         for (String prefix : NATURAL_PREFIXES) {
             if (text.startsWith(prefix)) {
                 String prompt = text.substring(prefix.length()).trim();
@@ -208,15 +182,6 @@ public class ImageGenerationIntentDetector {
             return Optional.of("1024*1024");
         }
         return Optional.empty();
-    }
-
-    private boolean looksLikeNonImageGeneration(String text) {
-        for (String hint : NON_IMAGE_HINTS) {
-            if (text.contains(hint)) {
-                return true;
-            }
-        }
-        return false;
     }
 
     private String stripLeadingParticles(String prompt) {

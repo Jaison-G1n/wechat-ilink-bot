@@ -8,24 +8,24 @@ import static org.mockito.Mockito.when;
 import com.example.ilinkbot.tool.PantryTool;
 import com.example.ilinkbot.tool.DateTool;
 import com.example.ilinkbot.tool.WeatherTool;
-import com.example.ilinkbot.tool.NutritionTool;
+import com.example.ilinkbot.tool.ReminderTool;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.chat.client.ChatClient;
 
 class SpringAiChatConfigTests {
 
     @Test
-    void registersSystemPromptWeatherPantryDateAndNutritionAsDefaultTools() {
+    void registersSystemPromptWeatherPantryAndDateAsDefaultTools() {
         ChatClient.Builder builder = mock(ChatClient.Builder.class);
         ChatClient expected = mock(ChatClient.class);
         WeatherTool weatherTool = mock(WeatherTool.class);
         PantryTool pantryTool = mock(PantryTool.class);
         DateTool dateTool = mock(DateTool.class);
-        NutritionTool nutritionTool = mock(NutritionTool.class);
+        ReminderTool reminderTool = mock(ReminderTool.class);
         LargeLanguageModelProperties properties = new LargeLanguageModelProperties();
         properties.setSystemPrompt("system prompt");
         when(builder.defaultSystem("system prompt")).thenReturn(builder);
-        when(builder.defaultTools(weatherTool, pantryTool, dateTool, nutritionTool)).thenReturn(builder);
+        when(builder.defaultTools(weatherTool, pantryTool, dateTool)).thenReturn(builder);
         when(builder.build()).thenReturn(expected);
 
         ChatClient actual = new SpringAiChatConfig().agentChatClient(
@@ -34,12 +34,12 @@ class SpringAiChatConfigTests {
                 weatherTool,
                 pantryTool,
                 dateTool,
-                nutritionTool
+                reminderTool
         );
 
         assertThat(actual).isSameAs(expected);
         verify(builder).defaultSystem("system prompt");
-        verify(builder).defaultTools(weatherTool, pantryTool, dateTool, nutritionTool);
+        verify(builder).defaultTools(weatherTool, pantryTool, dateTool);
         verify(builder).build();
     }
 }

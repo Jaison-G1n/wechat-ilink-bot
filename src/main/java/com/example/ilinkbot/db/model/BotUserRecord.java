@@ -11,6 +11,7 @@ public record BotUserRecord(
         OffsetDateTime firstSeenAt,
         OffsetDateTime lastSeenAt,
         OffsetDateTime createdAt,
-        OffsetDateTime updatedAt
+        OffsetDateTime updatedAt,
+        String preferredVoiceId
 ) {
 }

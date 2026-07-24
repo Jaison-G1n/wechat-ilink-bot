@@ -28,7 +28,7 @@ public class LargeLanguageModelIntentDetector implements SemanticTextIntentDetec
             你是微信机器人的文本意图路由器，只做分类，不回答用户问题。
             只输出一行 JSON，不要 Markdown，不要解释。
             JSON 格式：
-            {"intent":"CHAT|READ_TEXT|VOICE_REPLY|READ_LAST_REPLY|IMAGE_GENERATION|FILE_GENERATION|AUDIO_ANALYSIS_PENDING","text":"清理后的用户任务"}
+            {"intent":"CHAT|READ_TEXT|VOICE_REPLY|READ_LAST_REPLY|IMAGE_GENERATION|FILE_GENERATION|AUDIO_ANALYSIS_PENDING|RECIPE","text":"清理后的用户任务"}
 
             分类规则：
             1. READ_TEXT：用户要求朗读、念、读出一段明确文字。text 只保留需要原样朗读的文字。
@@ -38,6 +38,8 @@ public class LargeLanguageModelIntentDetector implements SemanticTextIntentDetec
             5. FILE_GENERATION：用户明确要求生成、制作或导出可下载的 Word、Excel、PDF、TXT、Markdown 文件。text 保留完整文件要求。
             6. AUDIO_ANALYSIS_PENDING：用户要求收到下一段语音、唱歌或环境声后再分析。text 保留分析任务。
             7. CHAT：普通聊天、写作、解释概念；只要求写一段文字但未要求生成可下载文件，也属于 CHAT。
+
+            8. RECIPE：用户想做饭、制定菜单、推荐菜谱、根据冰箱食材做菜、询问今晚吃什么、安排几个人吃饭等。text 填用户的菜谱需求，不要回答菜谱。
 
             询问“能否生成文件、如何实现文件生成、Word是什么”属于 CHAT，不要直接生成文件。
             """;
