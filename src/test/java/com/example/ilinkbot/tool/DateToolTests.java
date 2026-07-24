@@ -42,7 +42,8 @@ class DateToolTests {
         assertThat(result.path("dayOfWeek").asText()).isEqualTo("星期五");
         verify(dateService).resolve("明天");
         assertThat(output).contains("Spring AI date tool completed success=true errorCode=none");
-        assertThat(output).doesNotContain("明天", "2026-07-24");
+        // 日志时间戳可能恰好等于结果日期，因此只检查业务字段没有泄露输入和结果。
+        assertThat(output).doesNotContain("expression=明天", "resultDate=2026-07-24");
     }
 
     @Test

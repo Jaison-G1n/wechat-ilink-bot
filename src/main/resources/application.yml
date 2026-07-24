@@ -119,6 +119,12 @@ qweather:
   api-key: ${QWEATHER_API_KEY:}
   timeout: ${QWEATHER_TIMEOUT:10s}
 
+nutrition:
+  tianapi:
+    base-url: ${TIANAPI_NUTRITION_BASE_URL:https://apis.tianapi.com}
+    api-key: ${TIANAPI_NUTRITION_KEY:}
+    timeout: ${TIANAPI_NUTRITION_TIMEOUT:10s}
+
 follow-up:
   context-ttl: ${FOLLOW_UP_CONTEXT_TTL:10m}
 
