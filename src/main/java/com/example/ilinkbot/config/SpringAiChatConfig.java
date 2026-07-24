@@ -2,6 +2,8 @@ package com.example.ilinkbot.config;
 
 import com.example.ilinkbot.tool.PantryTool;
 import com.example.ilinkbot.tool.DateTool;
+import com.example.ilinkbot.tool.EnergyInTool;
+import com.example.ilinkbot.tool.NutritionTool;
 import com.example.ilinkbot.tool.ReminderTool;
 import com.example.ilinkbot.tool.WeatherTool;
 import org.springframework.ai.chat.client.ChatClient;
@@ -18,11 +20,13 @@ public class SpringAiChatConfig {
             WeatherTool weatherTool,
             PantryTool pantryTool,
             DateTool dateTool,
-            ReminderTool reminderTool
+            ReminderTool reminderTool,
+            NutritionTool nutritionTool,
+            EnergyInTool energyInTool
     ) {
         return builder
                 .defaultSystem(properties.getSystemPrompt())
-                .defaultTools(weatherTool, pantryTool, dateTool,reminderTool)
+                .defaultTools(weatherTool, pantryTool, dateTool, reminderTool, nutritionTool, energyInTool)
                 .build();
     }
 }

@@ -9,23 +9,28 @@ import com.example.ilinkbot.tool.PantryTool;
 import com.example.ilinkbot.tool.DateTool;
 import com.example.ilinkbot.tool.WeatherTool;
 import com.example.ilinkbot.tool.ReminderTool;
+import com.example.ilinkbot.tool.NutritionTool;
+import com.example.ilinkbot.tool.EnergyInTool;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.chat.client.ChatClient;
 
 class SpringAiChatConfigTests {
 
     @Test
-    void registersSystemPromptWeatherPantryAndDateAsDefaultTools() {
+    void registersAllAvailableToolsAsDefaultTools() {
         ChatClient.Builder builder = mock(ChatClient.Builder.class);
         ChatClient expected = mock(ChatClient.class);
         WeatherTool weatherTool = mock(WeatherTool.class);
         PantryTool pantryTool = mock(PantryTool.class);
         DateTool dateTool = mock(DateTool.class);
         ReminderTool reminderTool = mock(ReminderTool.class);
+        NutritionTool nutritionTool = mock(NutritionTool.class);
+        EnergyInTool energyInTool = mock(EnergyInTool.class);
         LargeLanguageModelProperties properties = new LargeLanguageModelProperties();
         properties.setSystemPrompt("system prompt");
         when(builder.defaultSystem("system prompt")).thenReturn(builder);
-        when(builder.defaultTools(weatherTool, pantryTool, dateTool)).thenReturn(builder);
+        when(builder.defaultTools(weatherTool, pantryTool, dateTool, reminderTool, nutritionTool, energyInTool))
+                .thenReturn(builder);
         when(builder.build()).thenReturn(expected);
 
         ChatClient actual = new SpringAiChatConfig().agentChatClient(
@@ -34,12 +39,14 @@ class SpringAiChatConfigTests {
                 weatherTool,
                 pantryTool,
                 dateTool,
-                reminderTool
+                reminderTool,
+                nutritionTool,
+                energyInTool
         );
 
         assertThat(actual).isSameAs(expected);
         verify(builder).defaultSystem("system prompt");
-        verify(builder).defaultTools(weatherTool, pantryTool, dateTool);
+        verify(builder).defaultTools(weatherTool, pantryTool, dateTool, reminderTool, nutritionTool, energyInTool);
         verify(builder).build();
     }
 }
