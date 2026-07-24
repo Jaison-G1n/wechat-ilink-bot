@@ -8,12 +8,14 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpHandler;
 import com.sun.net.httpserver.HttpServer;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.zip.GZIPOutputStream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.boot.test.system.CapturedOutput;
@@ -91,6 +93,26 @@ class QWeatherClientTests {
     }
 
     @Test
+    void decodesGzipEncodedResponses() throws Exception {
+        try (WeatherServer server = WeatherServer.start()) {
+            server.gzipJson("/geo/v2/city/lookup", 200, ignored -> """
+                    {"code":"200","location":[{"id":"101210101","name":"\u676d\u5dde","adm1":"\u6d59\u6c5f"}]}
+                    """);
+            server.gzipJson("/v7/weather/now", 200, ignored -> """
+                    {"code":"200","now":{"obsTime":"2026-07-23T09:00+08:00","text":"\u6674","temp":"33","feelsLike":"36","humidity":"60","windDir":"\u4e1c\u98ce","windScale":"3","precip":"0.0"}}
+                    """);
+
+            WeatherResult result = client(server, Duration.ofSeconds(2))
+                    .query("\u676d\u5dde", LocalDate.of(2026, 7, 23), LocalDate.of(2026, 7, 23));
+
+            assertThat(result.success()).isTrue();
+            assertThat(result.location()).isEqualTo("\u676d\u5dde");
+            assertThat(result.weather()).isEqualTo("\u6674");
+            assertThat(result.temperatureCelsius()).isEqualTo("33");
+        }
+    }
+
+    @Test
     void mapsRequestTimeoutToStructuredFailure() throws Exception {
         try (WeatherServer server = WeatherServer.start()) {
             server.handler("/geo/v2/city/lookup", exchange -> {
@@ -154,6 +176,23 @@ class QWeatherClientTests {
         exchange.close();
     }
 
+    private static void respondGzip(HttpExchange exchange, int status, String body) throws IOException {
+        byte[] bytes = gzip(body);
+        exchange.getResponseHeaders().set("Content-Type", "application/json; charset=UTF-8");
+        exchange.getResponseHeaders().set("Content-Encoding", "gzip");
+        exchange.sendResponseHeaders(status, bytes.length);
+        exchange.getResponseBody().write(bytes);
+        exchange.close();
+    }
+
+    private static byte[] gzip(String body) throws IOException {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try (GZIPOutputStream gzip = new GZIPOutputStream(bytes)) {
+            gzip.write(body.getBytes(StandardCharsets.UTF_8));
+        }
+        return bytes.toByteArray();
+    }
+
     private static final class WeatherServer implements AutoCloseable {
         private final HttpServer server;
 
@@ -169,6 +208,10 @@ class QWeatherClientTests {
 
         void json(String path, int status, JsonBody body) {
             handler(path, exchange -> respond(exchange, status, body.body(exchange)));
+        }
+
+        void gzipJson(String path, int status, JsonBody body) {
+            handler(path, exchange -> respondGzip(exchange, status, body.body(exchange)));
         }
 
         void handler(String path, HttpHandler handler) {

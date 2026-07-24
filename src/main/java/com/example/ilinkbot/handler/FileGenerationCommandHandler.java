@@ -5,6 +5,7 @@ import com.example.ilinkbot.interaction.ProcessingKind;
 import com.example.ilinkbot.model.file.FileGenerationResult;
 import com.example.ilinkbot.service.file.FileGenerationService;
 import com.example.ilinkbot.service.wechat.WechatInteractionService;
+import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.RejectedExecutionException;
 import lombok.extern.slf4j.Slf4j;
@@ -17,6 +18,24 @@ import org.springframework.util.StringUtils;
 @Slf4j
 @Component
 public class FileGenerationCommandHandler {
+    private static final List<String> QUESTION_PREFIXES = List.of(
+            "\u5982\u4f55", "\u600e\u4e48", "\u600e\u6837", "\u80fd\u5426", "\u662f\u5426",
+            "\u53ef\u4ee5", "\u80fd\u4e0d\u80fd", "\u53ef\u4e0d\u53ef\u4ee5", "\u8bf7\u95ee"
+    );
+
+    private static final List<String> POLITE_PREFIXES = List.of(
+            "\u9ebb\u70e6\u5e2e\u6211", "\u9ebb\u70e6\u7ed9\u6211", "\u8bf7\u5e2e\u6211", "\u8bf7\u7ed9\u6211",
+            "\u5e2e\u6211", "\u7ed9\u6211", "\u9ebb\u70e6", "\u8bf7"
+    );
+
+    private static final List<String> FILE_ACTION_PREFIXES = List.of(
+            "\u751f\u6210", "\u521b\u5efa", "\u5236\u4f5c", "\u5bfc\u51fa", "\u5199\u4e00\u4efd", "\u505a\u4e00\u4efd"
+    );
+
+    private static final List<String> VISUAL_HINTS = List.of(
+            "\u56fe\u7247", "\u7167\u7247", "\u63d2\u753b", "\u56fe\u50cf"
+    );
+
     private final FileGenerationService generationService;
     private final FileGenerationProperties properties;
     private final WechatInteractionService interactionService;
@@ -32,11 +51,38 @@ public class FileGenerationCommandHandler {
     }
 
     public boolean supports(String text) {
-        if (!StringUtils.hasText(text)) return false;
-        String value = text.toLowerCase(Locale.ROOT);
+        if (!StringUtils.hasText(text)) {
+            return false;
+        }
+
+        String value = text.toLowerCase(Locale.ROOT).replaceAll("\\s+", "").trim();
+        if (startsWithAny(value, QUESTION_PREFIXES) || looksLikeQuestion(value) || containsAny(value, VISUAL_HINTS)) {
+            return false;
+        }
+
         boolean hasFormat = value.matches(".*(word|docx|excel|xlsx|pdf|txt|markdown|\\.md|文档|表格|文件).*");
-        boolean hasAction = value.matches(".*(生成|创建|制作|导出|写一份|做一份).*");
-        return hasFormat && hasAction;
+        return hasFormat && startsWithAny(stripPolitePrefix(value), FILE_ACTION_PREFIXES);
+    }
+
+    private boolean looksLikeQuestion(String value) {
+        return value.endsWith("?") || value.endsWith("？") || value.endsWith("吗");
+    }
+
+    private String stripPolitePrefix(String value) {
+        for (String prefix : POLITE_PREFIXES) {
+            if (value.startsWith(prefix)) {
+                return value.substring(prefix.length());
+            }
+        }
+        return value;
+    }
+
+    private boolean startsWithAny(String value, List<String> prefixes) {
+        return prefixes.stream().anyMatch(value::startsWith);
+    }
+
+    private boolean containsAny(String value, List<String> hints) {
+        return hints.stream().anyMatch(value::contains);
     }
 
     public FileGenerationResult handle(String userId, String request) {

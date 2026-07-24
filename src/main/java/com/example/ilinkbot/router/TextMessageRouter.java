@@ -164,13 +164,13 @@ public class TextMessageRouter {
             return TextRouteResult.handled(AUDIO_PENDING_REPLY);
         }
 
-        if (imageGenerationCommandHandler.supports(userId, text)) {
-            ImageGenerationResult result = imageGenerationCommandHandler.handle(userId, text);
+        if (fileGenerationCommandHandler != null && fileGenerationCommandHandler.supports(text)) {
+            var result = fileGenerationCommandHandler.handle(userId, text);
             return TextRouteResult.handled(result.reply());
         }
 
-        if (fileGenerationCommandHandler != null && fileGenerationCommandHandler.supports(text)) {
-            var result = fileGenerationCommandHandler.handle(userId, text);
+        if (imageGenerationCommandHandler.supports(userId, text)) {
+            ImageGenerationResult result = imageGenerationCommandHandler.handle(userId, text);
             return TextRouteResult.handled(result.reply());
         }
 
