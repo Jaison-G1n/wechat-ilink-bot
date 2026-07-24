@@ -2,6 +2,7 @@ package com.example.ilinkbot.config;
 
 import com.example.ilinkbot.tool.PantryTool;
 import com.example.ilinkbot.tool.DateTool;
+import com.example.ilinkbot.tool.ReminderTool;
 import com.example.ilinkbot.tool.WeatherTool;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.context.annotation.Bean;
@@ -16,11 +17,12 @@ public class SpringAiChatConfig {
             LargeLanguageModelProperties properties,
             WeatherTool weatherTool,
             PantryTool pantryTool,
-            DateTool dateTool
+            DateTool dateTool,
+            ReminderTool reminderTool
     ) {
         return builder
                 .defaultSystem(properties.getSystemPrompt())
-                .defaultTools(weatherTool, pantryTool, dateTool)
+                .defaultTools(weatherTool, pantryTool, dateTool,reminderTool)
                 .build();
     }
 }

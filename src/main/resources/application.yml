@@ -27,7 +27,7 @@ spring:
         parallel-tool-calls: false
 
 server:
-  port: 8080
+  port: 8088
 
 storage:
   media:
