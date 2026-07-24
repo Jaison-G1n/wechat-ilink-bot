@@ -316,6 +316,88 @@ public class TextToSpeechModelClient {
         return text.substring(0, MAX_ERROR_BODY_LOG_CHARS);
     }
 
+
+    public GeneratedAudio synthesize(String text, TextToSpeechProperties properties, String voiceId) {
+        if (!properties.isEnabled()) {
+            throw new IllegalStateException(ERROR_DISABLED);
+        }
+        if (!StringUtils.hasText(properties.getApiKey()) || !StringUtils.hasText(voiceId)) {
+            throw new IllegalStateException(ERROR_MISSING_VOICE);
+        }
+
+        long start = System.currentTimeMillis();
+        String maskedOverride = maskSecret(voiceId);
+        try {
+            HttpClient httpClient = newHttpClient(properties.getRequest().getTimeout());
+            HttpRequest request = HttpRequest.newBuilder()
+                    .uri(URI.create(endpoint(properties)))
+                    .header("Authorization", "Bearer " + properties.getApiKey())
+                    .header("Content-Type", "application/json")
+                    .timeout(properties.getRequest().getTimeout())
+                    .POST(HttpRequest.BodyPublishers.ofString(
+                            objectMapper.writeValueAsString(requestBody(text, properties, voiceId)),
+                            StandardCharsets.UTF_8
+                    ))
+                    .build();
+
+            HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
+            if (response.statusCode() < 200 || response.statusCode() >= 300) {
+                TtsErrorDetails errorDetails = parseErrorDetails(response.body(), properties);
+                log.warn(
+                        "TTS call failed status={} code={} message={} requestId={} model={} voiceId={} textLength={}",
+                        response.statusCode(),
+                        errorDetails.code(),
+                        errorDetails.message(),
+                        errorDetails.requestId(),
+                        properties.getModel().getName(),
+                        maskedOverride,
+                        text.length()
+                );
+                throw new IllegalStateException(mapHttpError(response.statusCode(), errorDetails));
+            }
+
+            String audioUrl = parseAudioUrl(response.body());
+            AudioDownload audioDownload = downloadAudio(audioUrl, properties);
+            String format = detectAudioFormat(audioDownload.bytes(), audioDownload.contentType());
+            log.info(
+                    "TTS call succeeded model={} voiceId={} format={} size={} elapsedMs={}",
+                    properties.getModel().getName(),
+                    maskedOverride,
+                    format,
+                    audioDownload.bytes().length,
+                    System.currentTimeMillis() - start
+            );
+            return new GeneratedAudio(
+                    audioDownload.bytes(),
+                    format,
+                    mimeType(format),
+                    null,
+                    null,
+                    null,
+                    null,
+                    properties.getModel().getName(),
+                    maskedOverride
+            );
+        } catch (IOException e) {
+            log.error("TTS network error model={} textLength={}", properties.getModel().getName(), text.length(), e);
+            throw new IllegalStateException(ERROR_NETWORK, e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            log.error("TTS call interrupted model={} textLength={}", properties.getModel().getName(), text.length(), e);
+            throw new IllegalStateException(ERROR_NETWORK, e);
+        }
+    }
+
+    private ObjectNode requestBody(String text, TextToSpeechProperties properties, String voiceId) {
+        ObjectNode root = objectMapper.createObjectNode();
+        root.put("model", properties.getModel().getName());
+        ObjectNode input = root.putObject("input");
+        input.put("text", text);
+        input.put("voice", voiceId);
+        input.put("stream", false);
+        return root;
+    }
+
     private record AudioDownload(byte[] bytes, String contentType) {
 
         private AudioDownload {
