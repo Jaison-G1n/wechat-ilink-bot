@@ -1,4 +1,4 @@
-package com.example.ilinkbot.voiceswitch;
+package com.example.ilinkbot.service.voice.voiceswitch;
 
 import java.util.regex.Pattern;
 

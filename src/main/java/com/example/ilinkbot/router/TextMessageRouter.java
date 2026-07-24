@@ -2,8 +2,8 @@ package com.example.ilinkbot.router;
 
 import com.example.ilinkbot.handler.LastReplyVoiceHandler;
 import com.example.ilinkbot.handler.FileGenerationCommandHandler;
-import com.example.ilinkbot.voiceswitch.VoiceSwitchHandler;
-import com.example.ilinkbot.voiceswitch.VoiceSwitchResult;
+import com.example.ilinkbot.service.voice.voiceswitch.VoiceSwitchHandler;
+import com.example.ilinkbot.service.voice.voiceswitch.VoiceSwitchResult;
 import com.example.ilinkbot.db.service.BotUserPersistenceService;
 import com.example.ilinkbot.handler.VoiceReplyCommandHandler;
 import com.example.ilinkbot.handler.ImageGenerationCommandHandler;
