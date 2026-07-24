@@ -27,6 +27,8 @@ public record WorkoutPlan(
         String name,
         Integer durationMinutes,
         String intensity,
-        Double estimatedCalories
+        Integer sets,
+        Integer repetitions,
+        Double estimatedCaloriesBurned
     ) {}
 }

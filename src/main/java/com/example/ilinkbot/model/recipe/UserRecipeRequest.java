@@ -13,4 +13,5 @@ public class UserRecipeRequest {
     private String avoidFood;
     private String dishRequirement;
     private List<PantryItem> pantry;
+    private List<String> excludedDishNames;
 }

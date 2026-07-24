@@ -18,6 +18,8 @@ public class WorkoutPlanAiResult {
         private Integer durationMinutes;
         private String intensity;
         private Double estimatedCalories;
+        private Integer sets;
+        private Integer repetitions;
         private String reason;
     }
 }

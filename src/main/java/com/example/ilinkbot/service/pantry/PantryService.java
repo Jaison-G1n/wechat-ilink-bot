@@ -1,182 +1,142 @@
 package com.example.ilinkbot.service.pantry;
 
+import com.example.ilinkbot.db.model.PantryInventoryRecord;
+import com.example.ilinkbot.db.repository.PantryInventoryRepository;
 import com.example.ilinkbot.model.pantry.PantryRequest;
 import com.example.ilinkbot.model.pantry.PantryResult;
 import com.example.ilinkbot.model.pantry.PantryResult.PantryItem;
 import java.math.BigDecimal;
-import java.util.Comparator;
-import java.util.Map;
+import java.util.Locale;
 import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicReference;
+import lombok.RequiredArgsConstructor;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 @Service
+@RequiredArgsConstructor
 public class PantryService {
 
-    private static final Set<String> SUPPORTED_ACTIONS = Set.of("add", "set", "consume", "remove");
+    private static final Set<String> ACTIONS = Set.of("add", "set", "consume", "remove");
+    private static final Set<String> COUNT_UNITS = Set.of(
+            "个", "颗", "片", "盒", "瓶", "袋", "根", "只", "枚", "份");
+    private final PantryInventoryRepository repository;
 
-    private final ConcurrentHashMap<String, ConcurrentHashMap<String, PantryItem>> pantryByUser = new ConcurrentHashMap<>();
-
-    public PantryResult list(String userId) {
-        String userKey = userKey(userId);
-        if (!StringUtils.hasText(userKey)) {
-            return PantryResult.failure("list", "PANTRY_INTERNAL_ERROR", "current user context is required");
-        }
-
-        Map<String, PantryItem> userPantry = pantryByUser.get(userKey);
-        if (userPantry == null || userPantry.isEmpty()) {
-            return PantryResult.list(java.util.List.of());
-        }
-
-        return PantryResult.list(userPantry.values().stream()
-                .sorted(Comparator.comparing(PantryItem::name))
-                .map(PantryService::copyItem)
-                .toList());
+    @Transactional(readOnly = true)
+    public PantryResult listByDatabaseUserId(long userId) {
+        return PantryResult.list(repository.findAll(userId).stream().map(this::item).toList());
     }
 
-    public PantryResult update(String userId, PantryRequest request) {
-        String userKey = userKey(userId);
-        if (!StringUtils.hasText(userKey)) {
-            return PantryResult.failure(operation(request), "PANTRY_INTERNAL_ERROR", "current user context is required");
+    @Transactional
+    public PantryResult update(long userId, PantryRequest request) {
+        PantryResult invalid = validate(request);
+        if (invalid != null) return invalid;
+        String action = request.action();
+        String normalizedName = PantryRequest.normalizeName(request.name());
+        if ("remove".equals(action)) {
+            repository.delete(userId, normalizedName);
+            return PantryResult.success(action, "pantry item removed", null);
         }
 
-        PantryResult validationFailure = validate(request);
-        if (validationFailure != null) {
-            return validationFailure;
+        NormalizedQuantity normalized = normalize(request.quantity(), request.unit());
+        if (!normalized.success()) {
+            return PantryResult.failure(action, normalized.errorCode(), normalized.errorMessage());
         }
-
-        ConcurrentHashMap<String, PantryItem> userPantry = pantryByUser.computeIfAbsent(
-                userKey,
-                ignored -> new ConcurrentHashMap<>()
-        );
-        AtomicReference<PantryResult> resultRef = new AtomicReference<>();
-        String itemKey = request.name();
-
-        userPantry.compute(itemKey, (ignored, existing) -> switch (request.action()) {
-            case "add" -> add(request, existing, resultRef);
-            case "set" -> set(request, resultRef);
-            case "consume" -> consume(request, existing, resultRef);
-            case "remove" -> remove(request, existing, resultRef);
-            default -> existing;
-        });
-
-        PantryResult result = resultRef.get();
-        if (result == null) {
-            return PantryResult.failure(request.action(), "PANTRY_INTERNAL_ERROR", "pantry update did not complete");
+        PantryInventoryRecord existing = repository.find(userId, normalizedName).orElse(null);
+        if (existing != null && !existing.unit().equals(normalized.unit())) {
+            return PantryResult.failure(action, "UNIT_MISMATCH",
+                    "现有库存单位为" + existing.unit() + "，不能与" + normalized.unit() + "互换");
         }
-        return result;
+        return switch (action) {
+            case "add" -> add(userId, request.name(), normalizedName, normalized, existing);
+            case "set" -> set(userId, request.name(), normalizedName, normalized, existing);
+            case "consume" -> consume(userId, normalizedName, normalized, existing);
+            default -> PantryResult.failure(action, "INVALID_ACTION", "unsupported pantry action");
+        };
     }
 
-    private PantryItem add(PantryRequest request, PantryItem existing, AtomicReference<PantryResult> resultRef) {
-        if (existing != null && !existing.unit().equals(request.unit())) {
-            resultRef.set(PantryResult.failure(
-                    "add",
-                    "UNIT_MISMATCH",
-                    request.name() + "当前库存单位是" + existing.unit() + "，不能直接按" + request.unit() + "增加"
-            ));
-            return existing;
+    private PantryResult add(long userId, String originalName, String normalizedName,
+            NormalizedQuantity quantity, PantryInventoryRecord existing) {
+        try {
+            PantryInventoryRecord updated = existing == null
+                    ? repository.insert(userId, originalName.trim(), normalizedName, quantity.quantity(), quantity.unit())
+                    : repository.add(userId, originalName.trim(), normalizedName, quantity.quantity(), quantity.unit());
+            return PantryResult.success("add", "pantry item added", item(updated));
+        } catch (DuplicateKeyException concurrentInsert) {
+            PantryInventoryRecord current = repository.find(userId, normalizedName).orElse(null);
+            if (current == null || !current.unit().equals(quantity.unit())) {
+                return PantryResult.failure("add", "UNIT_MISMATCH", "concurrent pantry unit conflict");
+            }
+            return PantryResult.success("add", "pantry item added",
+                    item(repository.add(userId, originalName.trim(), normalizedName, quantity.quantity(), quantity.unit())));
         }
-
-        BigDecimal quantity = existing == null
-                ? request.quantity()
-                : existing.quantity().add(request.quantity());
-        PantryItem updated = new PantryItem(request.name(), quantity, request.unit());
-        resultRef.set(PantryResult.success("add", "pantry item added", updated));
-        return updated;
     }
 
-    private PantryItem set(PantryRequest request, AtomicReference<PantryResult> resultRef) {
-        PantryItem updated = new PantryItem(request.name(), request.quantity(), request.unit());
-        resultRef.set(PantryResult.success("set", "pantry item set", updated));
-        return updated;
+    private PantryResult set(long userId, String originalName, String normalizedName,
+            NormalizedQuantity quantity, PantryInventoryRecord existing) {
+        PantryInventoryRecord updated = existing == null
+                ? repository.insert(userId, originalName.trim(), normalizedName, quantity.quantity(), quantity.unit())
+                : repository.set(userId, originalName.trim(), normalizedName, quantity.quantity(), quantity.unit());
+        return PantryResult.success("set", "pantry item set", item(updated));
     }
 
-    private PantryItem consume(PantryRequest request, PantryItem existing, AtomicReference<PantryResult> resultRef) {
-        if (existing == null) {
-            resultRef.set(PantryResult.failure(
-                    "consume",
-                    "ITEM_NOT_FOUND",
-                    request.name() + "当前没有库存记录"
-            ));
-            return null;
+    private PantryResult consume(long userId, String normalizedName, NormalizedQuantity quantity,
+            PantryInventoryRecord existing) {
+        if (existing == null) return PantryResult.failure("consume", "ITEM_NOT_FOUND", "pantry item not found");
+        var updated = repository.consume(userId, normalizedName, quantity.quantity(), quantity.unit());
+        if (updated.isEmpty()) {
+            PantryInventoryRecord current = repository.find(userId, normalizedName).orElse(null);
+            if (current == null) return PantryResult.failure("consume", "ITEM_NOT_FOUND", "pantry item not found");
+            if (!current.unit().equals(quantity.unit())) {
+                return PantryResult.failure("consume", "UNIT_MISMATCH", "pantry unit mismatch");
+            }
+            return PantryResult.failure("consume", "INSUFFICIENT_STOCK", "pantry quantity is insufficient");
         }
-        if (!existing.unit().equals(request.unit())) {
-            resultRef.set(PantryResult.failure(
-                    "consume",
-                    "UNIT_MISMATCH",
-                    request.name() + "当前库存单位是" + existing.unit() + "，不能按" + request.unit() + "消耗"
-            ));
-            return existing;
-        }
-        if (existing.quantity().compareTo(request.quantity()) < 0) {
-            resultRef.set(PantryResult.failure(
-                    "consume",
-                    "INSUFFICIENT_STOCK",
-                    request.name() + "当前库存为" + existing.quantity() + existing.unit() + "，无法消耗"
-                            + request.quantity() + request.unit()
-            ));
-            return existing;
-        }
-
-        BigDecimal remaining = existing.quantity().subtract(request.quantity());
-        if (remaining.compareTo(BigDecimal.ZERO) == 0) {
-            resultRef.set(PantryResult.success(
-                    "consume",
-                    "pantry item consumed and removed",
-                    new PantryItem(request.name(), BigDecimal.ZERO, existing.unit())
-            ));
-            return null;
-        }
-
-        PantryItem updated = new PantryItem(request.name(), remaining, existing.unit());
-        resultRef.set(PantryResult.success("consume", "pantry item consumed", updated));
-        return updated;
-    }
-
-    private PantryItem remove(PantryRequest request, PantryItem existing, AtomicReference<PantryResult> resultRef) {
-        if (existing == null) {
-            resultRef.set(PantryResult.success("remove", "pantry item did not exist", null));
-            return null;
-        }
-        resultRef.set(PantryResult.success("remove", "pantry item removed", existing));
-        return null;
+        PantryItem result = item(updated.get());
+        repository.deleteIfEmpty(userId, normalizedName);
+        return PantryResult.success("consume", "pantry item consumed", result);
     }
 
     private PantryResult validate(PantryRequest request) {
-        if (request == null) {
-            return PantryResult.failure("unknown", "INVALID_TOOL_ARGUMENTS", "pantry request is required");
-        }
-
-        String action = request.action();
-        if (!StringUtils.hasText(action) || !SUPPORTED_ACTIONS.contains(action)) {
-            return PantryResult.failure(operation(request), "INVALID_ACTION", "action must be add, set, consume, or remove");
+        if (request == null) return PantryResult.failure("unknown", "INVALID_TOOL_ARGUMENTS", "request is required");
+        if (!StringUtils.hasText(request.action()) || !ACTIONS.contains(request.action())) {
+            return PantryResult.failure(request.action(), "INVALID_ACTION", "action must be add, set, consume, or remove");
         }
         if (!StringUtils.hasText(request.name())) {
-            return PantryResult.failure(action, "INVALID_ITEM_NAME", "item name is required");
+            return PantryResult.failure(request.action(), "INVALID_ITEM_NAME", "item name is required");
         }
-        if ("remove".equals(action)) {
-            return null;
+        if (!"remove".equals(request.action())
+                && (request.quantity() == null || request.quantity().compareTo(BigDecimal.ZERO) <= 0)) {
+            return PantryResult.failure(request.action(), "INVALID_QUANTITY", "quantity must be greater than 0");
         }
-        if (request.quantity() == null || request.quantity().compareTo(BigDecimal.ZERO) <= 0) {
-            return PantryResult.failure(action, "INVALID_QUANTITY", "quantity must be greater than 0");
-        }
-        if (!StringUtils.hasText(request.unit())) {
-            return PantryResult.failure(action, "INVALID_UNIT", "unit is required");
+        if (!"remove".equals(request.action()) && !StringUtils.hasText(request.unit())) {
+            return PantryResult.failure(request.action(), "INVALID_UNIT", "unit is required");
         }
         return null;
     }
 
-    private static PantryItem copyItem(PantryItem item) {
-        return new PantryItem(item.name(), item.quantity(), item.unit());
+    private NormalizedQuantity normalize(BigDecimal quantity, String rawUnit) {
+        String unit = rawUnit.trim().toLowerCase(Locale.ROOT);
+        if (Set.of("g", "克").contains(unit)) return NormalizedQuantity.ok(quantity, "g");
+        if (Set.of("kg", "千克", "公斤").contains(unit)) return NormalizedQuantity.ok(quantity.multiply(BigDecimal.valueOf(1000)), "g");
+        if (Set.of("ml", "毫升").contains(unit)) return NormalizedQuantity.ok(quantity, "ml");
+        if (Set.of("l", "升").contains(unit)) return NormalizedQuantity.ok(quantity.multiply(BigDecimal.valueOf(1000)), "ml");
+        if (COUNT_UNITS.contains(unit)) return NormalizedQuantity.ok(quantity, unit);
+        return NormalizedQuantity.error("INSUFFICIENT_DATA", "unsupported unit: " + rawUnit);
     }
 
-    private String userKey(String userId) {
-        return StringUtils.hasText(userId) ? userId.trim() : "";
+    private PantryItem item(PantryInventoryRecord record) {
+        return new PantryItem(record.originalName(), record.quantity(), record.unit());
     }
 
-    private String operation(PantryRequest request) {
-        return request == null || !StringUtils.hasText(request.action()) ? "unknown" : request.action();
+    private record NormalizedQuantity(boolean success, BigDecimal quantity, String unit,
+            String errorCode, String errorMessage) {
+        static NormalizedQuantity ok(BigDecimal quantity, String unit) {
+            return new NormalizedQuantity(true, quantity.stripTrailingZeros(), unit, null, null);
+        }
+        static NormalizedQuantity error(String code, String message) {
+            return new NormalizedQuantity(false, null, null, code, message);
+        }
     }
 }

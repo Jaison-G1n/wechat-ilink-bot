@@ -11,7 +11,6 @@ import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
-import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -24,19 +23,7 @@ public class ActivityRecordService {
 
     private static final DateTimeFormatter ISO_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ssXXX");
 
-    private static final Map<String, Double> MET_VALUES = Map.of(
-            "RUNNING", 8.3,
-            "WALKING", 3.5,
-            "CYCLING", 7.5,
-            "SWIMMING", 8.0,
-            "STRENGTH", 5.0
-    );
-
-    private static final Map<String, Map<String, Double>> INTENSITY_ADJUSTMENTS = Map.of(
-            "STRENGTH", Map.of("LOW", 3.0, "MEDIUM", 5.0, "HIGH", 8.0)
-    );
-
-    private static final Map<String, String> TYPE_NAMES = Map.of(
+    private static final java.util.Map<String, String> TYPE_NAMES = java.util.Map.of(
             "RUNNING", "跑步",
             "WALKING", "散步",
             "CYCLING", "骑行",
@@ -46,25 +33,33 @@ public class ActivityRecordService {
 
     private final ActivityRecordRepository recordRepository;
     private final ExerciseEnergyLedgerRepository ledgerRepository;
-    private final UserHealthProfileService healthProfileService;
+    private final EnergyOutService energyOutService;
 
     @Transactional
-    public ActivityEnergyResult record(RecordActivityRequest request, double weightKg) {
+    public ActivityEnergyResult record(long userId, RecordActivityRequest request, double weightKg) {
         if (request == null || request.getType() == null) {
             return ActivityEnergyResult.failure("INVALID_REQUEST", "activity type is required");
         }
-String exerciseType = request.getType().toUpperCase().trim();
+        if (request.getDurationMinutes() == null || request.getDurationMinutes() <= 0) {
+            return ActivityEnergyResult.failure("INSUFFICIENT_DATA", "durationMinutes is required for an actual activity");
+        }
+        if (request.getIntensity() == null || request.getIntensity().isBlank()) {
+            return ActivityEnergyResult.failure("INSUFFICIENT_DATA", "intensity is required for an actual activity");
+        }
+        String exerciseType = request.getType().toUpperCase().trim();
         String exerciseName = request.getName();
         if (exerciseName == null || exerciseName.isBlank()) {
             exerciseName = TYPE_NAMES.getOrDefault(exerciseType, exerciseType);
         }
-        String intensity = request.getIntensity() != null ? request.getIntensity().toUpperCase().trim() : "MEDIUM";
-        int duration = request.getDurationMinutes() != null && request.getDurationMinutes() > 0 ? request.getDurationMinutes() : 30;
+        String intensity = request.getIntensity().toUpperCase().trim();
+        int duration = request.getDurationMinutes();
 
-        double met = resolveMet(exerciseType, intensity);
-        double hours = duration / 60.0;
-        double actualCalories = met * weightKg * hours;
-        actualCalories = Math.round(actualCalories * 10.0) / 10.0;
+        var estimate = energyOutService.estimate(exerciseType, intensity, weightKg, duration);
+        if (!estimate.success()) {
+            return ActivityEnergyResult.failure(estimate.errorCode(), estimate.errorMessage());
+        }
+        intensity = estimate.intensity();
+        double actualCalories = estimate.estimatedCaloriesBurned();
 
         String exerciseTime = request.getExerciseTime();
         if (exerciseTime == null || exerciseTime.isBlank()) {
@@ -75,7 +70,7 @@ String exerciseType = request.getType().toUpperCase().trim();
         String recordDate = exerciseTime.substring(0, 10);
 
         ActivityRecordRecord record = new ActivityRecordRecord(
-                0L, request.getUserId(), null, exerciseType, exerciseName,
+                0L, userId, null, exerciseType, exerciseName,
                 duration, request.getDistanceKm(), intensity,
                 actualCalories, exerciseTime, null, OffsetDateTime.now());
 
@@ -83,23 +78,15 @@ String exerciseType = request.getType().toUpperCase().trim();
 
         // Write ledger entry
         ledgerRepository.insert(new ExerciseEnergyLedgerRecord(
-                0L, request.getUserId(), recordDate, "ACTUAL", actualCalories,
+                0L, userId, recordDate, "ACTUAL", actualCalories,
                 "OUT", "ACTIVITY_RECORD", saved.id(),
                 exerciseName + duration + "分钟",
                 OffsetDateTime.now()));
 
-        log.info("Activity recorded userId={} type={} duration={}min calories={}kcal",
-                request.getUserId(), exerciseType, duration, actualCalories);
+        log.info("Activity recorded userHash={} type={} duration={}min calories={}kcal",
+                Integer.toHexString(Long.hashCode(userId)), exerciseType, duration, actualCalories);
 
-        return ActivityEnergyResult.success(request.getUserId(), exerciseType, exerciseName,
+        return ActivityEnergyResult.success(exerciseType, exerciseName,
                 duration, request.getDistanceKm(), actualCalories);
-    }
-
-    private double resolveMet(String type, String intensity) {
-        Map<String, Double> adjustments = INTENSITY_ADJUSTMENTS.get(type);
-        if (adjustments != null) {
-            return adjustments.getOrDefault(intensity, adjustments.get("MEDIUM"));
-        }
-        return MET_VALUES.getOrDefault(type, 4.0);
     }
 }

@@ -27,8 +27,8 @@ public class EnergyInTool {
     @Tool(name = NAME, description = """
             根据性别、年龄、身高、体重、活动等级和目标，计算每日维持或计划摄入能量。
             用户询问每日热量、维持热量、减脂热量或增重热量时必须调用此工具，禁止自行估算或补全参数。
-            参数缺失时工具会返回全部缺失字段，必须一次性追问；sex仅可为MALE或FEMALE，activityLevel仅可为SEDENTARY、LIGHTLY_ACTIVE、MODERATELY_ACTIVE、VERY_ACTIVE、EXTRA_ACTIVE，goal仅可为MAINTAIN、FAT_LOSS、WEIGHT_GAIN。
-            未成年人仅返回维持能量估算，不提供固定减脂或增重计划。本工具不用于医疗诊断。
+            参数缺失时工具会返回全部缺失字段，必须一次性追问；sex仅可为MALE或FEMALE，activityLevel仅可为SEDENTARY、LIGHTLY_ACTIVE、MODERATELY_ACTIVE、VERY_ACTIVE、EXTRA_ACTIVE，goal仅可为MAINTENANCE、FAT_LOSS、MUSCLE_GAIN。
+            未成年人返回UNSUPPORTED_AGE_GROUP。本工具只提供参考估算，不用于医疗诊断。
             """)
     public EnergyInResult calculateDailyEnergyIntake(
             @ToolParam(required = false, description = "生理性别：MALE或FEMALE") BiologicalSex sex,
@@ -36,7 +36,7 @@ public class EnergyInTool {
             @ToolParam(required = false, description = "身高，单位厘米") BigDecimal heightCm,
             @ToolParam(required = false, description = "体重，单位千克") BigDecimal weightKg,
             @ToolParam(required = false, description = "活动等级：SEDENTARY、LIGHTLY_ACTIVE、MODERATELY_ACTIVE、VERY_ACTIVE或EXTRA_ACTIVE") ActivityLevel activityLevel,
-            @ToolParam(required = false, description = "目标：MAINTAIN、FAT_LOSS或WEIGHT_GAIN") EnergyGoal goal
+            @ToolParam(required = false, description = "目标：MAINTENANCE、FAT_LOSS或MUSCLE_GAIN") EnergyGoal goal
     ) {
         EnergyInResult result;
         try {

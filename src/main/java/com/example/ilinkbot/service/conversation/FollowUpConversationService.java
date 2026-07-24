@@ -24,10 +24,11 @@ import org.springframework.util.StringUtils;
 public class FollowUpConversationService {
 
     public static final String SUBTITLE_VIDEO_CONFIRMATION = "SUBTITLE_VIDEO_CONFIRMATION";
+    public static final String DINNER_RECIPE_INSTRUCTIONS = "DINNER_RECIPE_INSTRUCTIONS";
     public static final String EXPIRED_VIDEO_REPLY = "之前的字幕视频请求已经过期，请重新发起一次语音回答。";
 
     private static final Set<String> AFFIRMATIVE_REPLIES = Set.of(
-            "是", "是的", "需要", "可以", "好", "好的", "生成", "生成吧", "生成视频", "帮我生成"
+            "是", "是的", "要", "要的", "需要", "可以", "好", "好的", "生成", "生成吧", "生成视频", "帮我生成"
     );
     private static final Set<String> NEGATIVE_REPLIES = Set.of(
             "不", "不是", "不用", "不用了", "不需要", "取消", "算了", "不生成"

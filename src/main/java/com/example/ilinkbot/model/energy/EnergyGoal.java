@@ -2,7 +2,7 @@ package com.example.ilinkbot.model.energy;
 
 /** 用户的每日能量计划目标。 */
 public enum EnergyGoal {
-    MAINTAIN,
+    MAINTENANCE,
     FAT_LOSS,
-    WEIGHT_GAIN
+    MUSCLE_GAIN
 }

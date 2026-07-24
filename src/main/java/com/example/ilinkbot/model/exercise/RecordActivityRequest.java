@@ -6,7 +6,6 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 @Data
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public class RecordActivityRequest {
-    private Long userId;
     private String type;             // "RUNNING" / "WALKING" / "CYCLING" / "SWIMMING" / "STRENGTH"
     private String name;
     private Integer durationMinutes;

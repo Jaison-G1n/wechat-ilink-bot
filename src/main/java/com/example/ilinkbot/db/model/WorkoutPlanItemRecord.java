@@ -9,6 +9,8 @@ public record WorkoutPlanItemRecord(
     String exerciseName,
     int durationMinutes,
     String intensity,
+    Integer sets,
+    Integer repetitions,
     double estimatedCalories,
     int sortOrder,
     OffsetDateTime createdAt

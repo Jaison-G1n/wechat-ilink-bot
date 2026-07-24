@@ -24,12 +24,15 @@ public class UserHealthProfileRepository {
                 .addValue("age", record.age())
                 .addValue("gender", record.gender())
                 .addValue("activityLevel", record.activityLevel())
-                .addValue("goal", record.goal());
+                .addValue("goal", record.goal())
+                .addValue("dietaryRestrictions", record.dietaryRestrictions());
 
         return jdbcTemplate.queryForObject(
                 """
-                INSERT INTO user_health_profile (user_id, weight_kg, height_cm, age, gender, activity_level, goal)
-                VALUES (:userId, :weightKg, :heightCm, :age, :gender, :activityLevel, :goal)
+                INSERT INTO user_health_profile
+                    (user_id, weight_kg, height_cm, age, gender, activity_level, goal, dietary_restrictions)
+                VALUES
+                    (:userId, :weightKg, :heightCm, :age, :gender, :activityLevel, :goal, :dietaryRestrictions)
                 ON CONFLICT (user_id) DO UPDATE SET
                     weight_kg = :weightKg,
                     height_cm = :heightCm,
@@ -37,6 +40,7 @@ public class UserHealthProfileRepository {
                     gender = :gender,
                     activity_level = :activityLevel,
                     goal = :goal,
+                    dietary_restrictions = :dietaryRestrictions,
                     updated_at = CURRENT_TIMESTAMP
                 RETURNING *
                 """,
@@ -60,12 +64,13 @@ public class UserHealthProfileRepository {
         return new UserHealthProfileRecord(
                 rs.getLong("id"),
                 rs.getLong("user_id"),
-                rs.getDouble("weight_kg"),
+                nullableDouble(rs, "weight_kg"),
                 nullableDouble(rs, "height_cm"),
                 nullableInt(rs, "age"),
                 rs.getString("gender"),
                 rs.getString("activity_level"),
                 rs.getString("goal"),
+                rs.getString("dietary_restrictions"),
                 DbTime.getOffsetDateTime(rs, "created_at"),
                 DbTime.getOffsetDateTime(rs, "updated_at")
         );

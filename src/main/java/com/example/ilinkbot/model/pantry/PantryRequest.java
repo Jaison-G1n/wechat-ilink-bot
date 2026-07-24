@@ -12,7 +12,7 @@ public record PantryRequest(
 
     public PantryRequest {
         action = normalizeAction(action);
-        name = normalizeName(name);
+        name = name == null ? null : collapseWhitespace(name);
         unit = normalizeUnit(unit);
     }
 

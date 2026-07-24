@@ -16,17 +16,20 @@ public class WorkoutPlanRepository {
 
     private final NamedParameterJdbcTemplate jdbcTemplate;
 
-    public WorkoutPlanRecord insert(long userId, double targetCalories, Double estimatedCalories, String planDate) {
+    public WorkoutPlanRecord insert(long userId, double targetCalories, Double estimatedCalories,
+                                    String planDate, String status) {
         MapSqlParameterSource params = new MapSqlParameterSource()
                 .addValue("userId", userId)
                 .addValue("targetCalories", targetCalories)
                 .addValue("estimatedCalories", estimatedCalories)
-                .addValue("planDate", planDate);
+                .addValue("planDate", planDate)
+                .addValue("status", status);
 
         return jdbcTemplate.queryForObject(
                 """
-                INSERT INTO workout_plan (user_id, total_target_calories, total_estimated_calories, plan_date)
-                VALUES (:userId, :targetCalories, :estimatedCalories, :planDate)
+                INSERT INTO workout_plan
+                    (user_id, total_target_calories, total_estimated_calories, plan_date, status)
+                VALUES (:userId, :targetCalories, :estimatedCalories, :planDate, :status)
                 RETURNING *
                 """,
                 params,

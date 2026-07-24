@@ -22,7 +22,7 @@ public class VoiceSwitchHandler {
      * @return VoiceSwitchResult indicating whether a switch was detected and handled
      */
     public VoiceSwitchResult handle(String text) {
-        log.info("Voice switch handler processing text={}", text);
+        log.info("Voice switch handler processing textLength={}", text == null ? 0 : text.length());
 
         if (text == null || text.isBlank()) {
             return VoiceSwitchResult.notSwitched();
@@ -36,7 +36,7 @@ public class VoiceSwitchHandler {
             style = VoiceStyle.matchKeyword(text);
         }
         if (style == null) {
-            log.info("No voice style detected in text={}", text);
+            log.info("No voice style detected textLength={}", text.length());
             return VoiceSwitchResult.notSwitched();
         }
 

@@ -17,18 +17,24 @@ import com.example.ilinkbot.intent.VoiceReplyIntentDetector;
 import com.example.ilinkbot.intent.VoiceReplyRequestType;
 import com.example.ilinkbot.model.voice.VoiceReplyRequestContext;
 import com.example.ilinkbot.model.image.generation.ImageGenerationResult;
+import com.example.ilinkbot.model.health.HealthPlanningRequest;
 import com.example.ilinkbot.service.chat.AgentChatService;
 import com.example.ilinkbot.service.conversation.FollowUpConversationService;
 import com.example.ilinkbot.service.recipe.RecipeChatService;
+import com.example.ilinkbot.service.health.HealthPlanningRequestParser;
+import com.example.ilinkbot.service.health.HealthPlanningResponseFormatter;
+import com.example.ilinkbot.service.health.HealthPlanningService;
 import com.example.ilinkbot.service.voice.VoiceReplyService;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.Clock;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
@@ -65,7 +71,16 @@ public class TextMessageRouter {
 
     private final RecipeChatService recipeChatService;
 
+    private final HealthPlanningRequestParser healthPlanningRequestParser;
+    private final HealthPlanningService healthPlanningService;
+    private final HealthPlanningResponseFormatter healthPlanningResponseFormatter;
+
     private final ConcurrentMap<String, Instant> pendingVoiceQuestions = new ConcurrentHashMap<>();
+    private final ConcurrentMap<String, HealthPlanningContext> healthPlanningContexts = new ConcurrentHashMap<>();
+
+    @Value("${follow-up.context-ttl:10m}")
+    private Duration healthContextTtl = Duration.ofMinutes(10);
+    private Clock clock = Clock.systemUTC();
 
     @Autowired
     public TextMessageRouter(
@@ -80,7 +95,10 @@ public class TextMessageRouter {
             FileGenerationCommandHandler fileGenerationCommandHandler,
             VoiceSwitchHandler voiceSwitchHandler,
             BotUserPersistenceService botUserPersistenceService,
-            RecipeChatService recipeChatService
+            RecipeChatService recipeChatService,
+            HealthPlanningRequestParser healthPlanningRequestParser,
+            HealthPlanningService healthPlanningService,
+            HealthPlanningResponseFormatter healthPlanningResponseFormatter
     ) {
         this.imageGenerationCommandHandler = imageGenerationCommandHandler;
         this.agentChatService = agentChatService;
@@ -94,6 +112,9 @@ public class TextMessageRouter {
         this.voiceSwitchHandler = voiceSwitchHandler;
         this.botUserPersistenceService = botUserPersistenceService;
         this.recipeChatService = recipeChatService;
+        this.healthPlanningRequestParser = healthPlanningRequestParser;
+        this.healthPlanningService = healthPlanningService;
+        this.healthPlanningResponseFormatter = healthPlanningResponseFormatter;
     }
 
     public TextMessageRouter(
@@ -113,6 +134,9 @@ public class TextMessageRouter {
                 voiceReplyCommandHandler,
                 lastReplyVoiceHandler,
                 semanticTextIntentDetector,
+                null,
+                null,
+                null,
                 null,
                 null,
                 null,
@@ -199,6 +223,26 @@ public class TextMessageRouter {
             return TextRouteResult.handled(result.reply());
         }
 
+        if (supportsHealthPlanningContext(userId, text)) {
+            log.info("流程=路由 步骤=命中健康规划上下文 输入字符数={}", text.length());
+            return routeHealthPlanning(userId, text);
+        }
+
+        if (recipeChatService != null && recipeChatService.supportsContextualRequest(userId, text)) {
+            log.info("流程=路由 步骤=命中晚餐上下文 输入字符数={}", text.length());
+            return routeRecipe(userId, text);
+        }
+
+        if (isExplicitSingleToolRequest(text)) {
+            log.info("流程=路由 步骤=命中单工具请求 输入字符数={}", text.length());
+            return TextRouteResult.handled(agentChatService.chat(userId, text, inboundMessageId));
+        }
+
+        if (recipeChatService != null && isExplicitDinnerPlanning(text)) {
+            log.info("流程=路由 步骤=命中本地晚餐规划 输入字符数={}", text.length());
+            return routeRecipe(userId, text);
+        }
+
         TextRouteResult semanticResult = routeBySemanticIntent(userId, text, contextToken, inboundMessageId);
         if (semanticResult.handled()) {
             return semanticResult;
@@ -218,6 +262,67 @@ public class TextMessageRouter {
         return consumed.get();
     }
 
+    private boolean isExplicitDinnerPlanning(String text) {
+        if (containsAny(text, "不安排菜单", "不要安排菜单", "不生成菜单", "不要生成菜单",
+                "只计算营养", "只做营养计算", "只计算采购", "只算采购")) {
+            return false;
+        }
+        boolean meal = containsAny(text, "吃什么", "晚餐", "菜单", "菜谱", "冰箱");
+        boolean planning = containsAny(text, "安排", "规划", "计划", "帮我");
+        boolean workout = containsAny(text, "运动", "训练", "健身", "跑步", "游泳", "骑行", "练什么");
+        return meal && planning && !workout;
+    }
+
+    private boolean isExplicitSingleToolRequest(String text) {
+        if (isExplicitCombinedHealthPlanning(text)) return false;
+
+        boolean calculation = containsAny(text, "计算", "估算", "算一下", "算出", "查询", "查看", "列出");
+        boolean nutrition = containsAny(text, "营养", "总热量", "蛋白质", "脂肪", "碳水", "纤维");
+        boolean grocery = containsAny(text, "采购清单", "采购缺口", "缺口采购", "采购价格", "预算估价");
+        boolean dailyIntake = containsAny(text, "参考摄入热量", "每日摄入热量", "每天的参考摄入",
+                "每日能量摄入", "基础代谢");
+        boolean exerciseEnergy = containsAny(text, "运动消耗", "消耗多少热量", "消耗多少", "预计消耗");
+        boolean pantryUpdate = containsAny(text, "冰箱", "库存")
+                && containsAny(text, "加入", "添加", "放入", "存入", "补充",
+                        "设置", "更新", "消耗", "用掉", "删除", "移除");
+
+        return pantryUpdate
+                || dailyIntake
+                || (calculation && nutrition)
+                || (calculation && grocery)
+                || (calculation && exerciseEnergy);
+    }
+
+    private boolean isExplicitCombinedHealthPlanning(String text) {
+        boolean meal = containsAny(text, "吃什么", "晚餐", "饮食", "菜单", "冰箱", "菜谱");
+        boolean workout = containsAny(text, "运动", "训练", "健身", "跑步", "游泳", "骑行", "练什么");
+        boolean planning = containsAny(text, "安排", "规划", "计划", "帮我");
+        return meal && workout && planning;
+    }
+
+    private boolean supportsHealthPlanningContext(String userId, String text) {
+        HealthPlanningContext context = activeHealthContext(userId);
+        if (context == null) return false;
+        if (!context.complete()) return containsAny(text, "人", "分钟", "小时", "器械", "健身房", "家里");
+        return containsAny(text, "换一道菜", "换个菜", "换个运动", "换一项运动", "改成",
+                "调整为", "不吃辣", "低强度", "中等强度", "高强度", "无器械");
+    }
+
+    private HealthPlanningContext activeHealthContext(String userId) {
+        HealthPlanningContext context = healthPlanningContexts.get(userId);
+        if (context == null) return null;
+        if (!context.expiresAt().isAfter(Instant.now(clock))) {
+            healthPlanningContexts.remove(userId, context);
+            return null;
+        }
+        return context;
+    }
+
+    private boolean containsAny(String text, String... values) {
+        for (String value : values) if (text.contains(value)) return true;
+        return false;
+    }
+
     private TextRouteResult routeBySemanticIntent(String userId, String text, String contextToken, String inboundMessageId) {
         SemanticTextIntent intent = semanticTextIntentDetector.detect(text);
         if (intent == null || intent.type() == SemanticTextIntentType.CHAT || intent.type() == SemanticTextIntentType.UNKNOWN) {
@@ -230,7 +335,10 @@ public class TextMessageRouter {
             case READ_LAST_REPLY -> routeSemanticReadLastReply(userId, text, contextToken, inboundMessageId);
             case IMAGE_GENERATION -> routeSemanticImageGeneration(userId, text, intent);
             case FILE_GENERATION -> routeSemanticFileGeneration(userId, text, intent);
-            case RECIPE -> routeRecipe(text);
+            case ACTIVITY_RECORD, AGENT -> TextRouteResult.handled(agentChatService.chat(userId, text, inboundMessageId));
+            case HEALTH_PLANNING -> routeHealthPlanning(userId, intent.effectiveText(text));
+            case DINNER_PLANNING -> routeRecipe(userId, intent.effectiveText(text));
+            case RECIPE -> routeRecipe(userId, text);
             case AUDIO_ANALYSIS_PENDING -> routeSemanticAudioPending(userId, text, intent);
             case CHAT, UNKNOWN -> TextRouteResult.ignored();
         };
@@ -293,8 +401,33 @@ public class TextMessageRouter {
         return TextRouteResult.handled(AUDIO_PENDING_REPLY);
     }
 
-    private TextRouteResult routeRecipe(String text) {
-        String reply = recipeChatService.handle(text);
+    private TextRouteResult routeRecipe(String userId, String text) {
+        String reply = recipeChatService.handle(userId, text);
         return TextRouteResult.handled(reply);
+    }
+
+    private TextRouteResult routeHealthPlanning(String userId, String text) {
+        HealthPlanningContext previous = activeHealthContext(userId);
+        var parsed = healthPlanningRequestParser.parse(text, previous == null ? null : previous.request());
+        if (parsed.request() != null) {
+            healthPlanningContexts.put(userId, new HealthPlanningContext(
+                    parsed.request(), parsed.complete(), Instant.now(clock).plus(healthContextTtl)));
+        }
+        if (!parsed.success() || !parsed.complete()) {
+            return TextRouteResult.handled(healthPlanningResponseFormatter.missing(parsed));
+        }
+        return TextRouteResult.handled(healthPlanningResponseFormatter.format(
+                healthPlanningService.plan(userId, parsed.request())));
+    }
+
+    private record HealthPlanningContext(
+            HealthPlanningRequest request,
+            boolean complete,
+            Instant expiresAt
+    ) {}
+
+    void configureHealthContextForTest(Duration ttl, Clock testClock) {
+        this.healthContextTtl = ttl;
+        this.clock = testClock;
     }
 }

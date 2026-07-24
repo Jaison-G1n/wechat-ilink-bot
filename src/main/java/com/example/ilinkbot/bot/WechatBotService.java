@@ -160,10 +160,10 @@ public class WechatBotService {
             return;
         }
 
-        log.info("wechat message userId={} content={}", message.getUserId(), message.getContent());
+        log.info("Received text message textLength={}", message.getContent().length());
         String platformMessageId = externalMessageId(weixinMessage);
         if (wechatInteractionService.saveInboundIfAbsent(message.getUserId(), platformMessageId, UUID.randomUUID().toString(), ChatMessageType.TEXT, message.getContent()).isEmpty()) {
-            log.info("Ignored duplicate inbound text message userId={}", message.getUserId());
+            log.info("Ignored duplicate inbound text message");
             return;
         }
         TextRouteResult result = wechatInteractionService.withTyping(

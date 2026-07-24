@@ -39,7 +39,7 @@ public class AgentChatService {
             return LargeLanguageModelService.FALLBACK_REPLY;
         }
 
-        log.info("Agent request start userId={} message={}", userId, message);
+        log.info("Agent request start userHash={} textLength={}", mask(userId), message.length());
         long startedAt = System.nanoTime();
         try {
             List<Message> messages = conversationMessages(userId, message, currentExternalMessageId);
@@ -65,7 +65,7 @@ public class AgentChatService {
                     codePointLength(reply),
                     elapsedMillis(startedAt)
             );
-      log.info("agent response userId={} content={}", userId, reply);
+      log.info("Agent response completed userHash={} replyLength={}", mask(userId), reply == null ? 0 : reply.length());
             return StringUtils.hasText(reply) ? reply : LargeLanguageModelService.FALLBACK_REPLY;
         } catch (RuntimeException exception) {
             log.warn(
@@ -139,4 +139,5 @@ public class AgentChatService {
     private String mask(String userId) {
         return Integer.toHexString(userId.hashCode());
     }
+
 }

@@ -44,6 +44,15 @@ public class LargeLanguageModelIntentDetector implements SemanticTextIntentDetec
 
             询问“能否生成文件、如何实现文件生成、Word是什么”属于 CHAT，不要直接生成文件。
             """;
+    private static final String HEALTH_ROUTING_RULES = """
+
+            健康业务还允许以下分类：ACTIVITY_RECORD、HEALTH_PLANNING、DINNER_PLANNING、AGENT。
+            ACTIVITY_RECORD：用户明确要求记录已经完成的运动。
+            HEALTH_PLANNING：用户明确要求同时规划饮食和运动。
+            DINNER_PLANNING：用户只要求完整晚餐或菜单规划。
+            AGENT：库存查询或更新、单项热量计算、天气、提醒等可由普通工具独立回答的问题。
+            记录意图优先于规划；仅出现“热量、吃饭、运动”等单个词不能判为HEALTH_PLANNING。
+            """;
 
     private final WebClient.Builder webClientBuilder;
     private final IntentModelProperties properties;
@@ -52,6 +61,8 @@ public class LargeLanguageModelIntentDetector implements SemanticTextIntentDetec
     @Override
     public SemanticTextIntent detect(String text) {
         if (!StringUtils.hasText(text)) return SemanticTextIntent.unknown();
+        SemanticTextIntent localHealthIntent = detectLocalHealthIntent(text);
+        if (localHealthIntent != null) return localHealthIntent;
         if (!StringUtils.hasText(properties.getApiKey())) {
             log.warn("语义意图识别跳过：大语言模型 API Key 未配置");
             return SemanticTextIntent.chat();
@@ -72,9 +83,32 @@ public class LargeLanguageModelIntentDetector implements SemanticTextIntentDetec
         }
     }
 
+    private SemanticTextIntent detectLocalHealthIntent(String text) {
+        boolean activity = containsAny(text, "跑步", "跑了", "运动", "训练", "健身", "游泳", "骑行", "练什么");
+        boolean meal = containsAny(text, "吃什么", "晚餐", "饮食", "菜单", "冰箱", "菜谱");
+        boolean planning = containsAny(text, "安排", "规划", "计划", "帮我");
+        boolean explicitRecord = containsAny(text, "记录", "记下来", "保存这次运动")
+                && containsAny(text, "跑了", "走了", "骑了", "游了", "练了", "完成了");
+        if (explicitRecord && !(meal && planning)) {
+            return new SemanticTextIntent(SemanticTextIntentType.ACTIVITY_RECORD, text.trim());
+        }
+        if (meal && activity && planning) {
+            return new SemanticTextIntent(SemanticTextIntentType.HEALTH_PLANNING, text.trim());
+        }
+        if (meal && planning) {
+            return new SemanticTextIntent(SemanticTextIntentType.DINNER_PLANNING, text.trim());
+        }
+        return null;
+    }
+
+    private boolean containsAny(String text, String... values) {
+        for (String value : values) if (text.contains(value)) return true;
+        return false;
+    }
+
     private ChatRequest buildRequest(String text) {
         return new ChatRequest(properties.getModel(),
-                List.of(new ChatMessage("system", SYSTEM_PROMPT), new ChatMessage("user", text)),
+                List.of(new ChatMessage("system", SYSTEM_PROMPT + HEALTH_ROUTING_RULES), new ChatMessage("user", text)),
                 properties.getTemperature(), properties.getMaxTokens());
     }
 

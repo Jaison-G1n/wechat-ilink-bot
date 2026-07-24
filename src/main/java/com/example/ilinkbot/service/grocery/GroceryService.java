@@ -12,6 +12,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -24,6 +25,9 @@ import org.springframework.util.StringUtils;
 public class GroceryService {
 
     private static final BigDecimal GRAMS_PER_KILOGRAM = new BigDecimal("1000");
+    private static final Set<String> PANTRY_STAPLES = Set.of(
+            "盐", "食盐", "糖", "白糖", "生抽", "老抽", "酱油", "醋", "料酒", "蚝油",
+            "食用油", "油", "淀粉", "玉米淀粉", "胡椒粉", "花椒", "葱", "大葱", "姜", "生姜", "蒜", "大蒜");
     private final LocalGroceryPriceCatalog priceCatalog;
     private final GroceryPriceEstimator priceEstimator;
 
@@ -39,14 +43,20 @@ public class GroceryService {
         try {
             Map<String, List<Ingredient>> stocks = groupValidIngredients(availableIngredients, warnings);
             List<ShoppingItem> items = new ArrayList<>();
+            int skippedStaples = 0;
             for (Ingredient required : requiredIngredients) {
                 validateIngredient(required, "所需食材");
+                if (PANTRY_STAPLES.contains(required.name().trim())) {
+                    skippedStaples++;
+                    continue;
+                }
                 BigDecimal missing = calculateMissingQuantity(required, stocks.get(required.name().trim()), warnings);
                 if (missing.signum() > 0) {
                     items.add(ShoppingItem.unpriced(
                             required.name().trim(), missing.stripTrailingZeros(), normalizeUnit(required.unit())));
                 }
             }
+            if (skippedStaples > 0) warnings.add("基础调味品按家庭常备处理，未计入采购数量和预算。");
             log.info("流程=采购工具 步骤=生成采购清单 需求项数={} 采购项数={} 警告数={}",
                     requiredIngredients.size(), items.size(), warnings.size());
             return ShoppingListResult.success(items, warnings);
@@ -69,7 +79,7 @@ public class GroceryService {
         try {
             for (ShoppingItem item : shoppingItems) {
                 validateShoppingItem(item);
-                var quote = priceCatalog.find(item.name())
+                var quote = priceCatalog.find(item.name(), normalizeUnit(item.unit()))
                         .or(() -> priceEstimator.estimate(item.name().trim(), normalizeUnit(item.unit())));
                 if (quote.isEmpty()) {
                     unknownNames.add(item.name().trim());

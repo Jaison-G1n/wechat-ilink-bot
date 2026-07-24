@@ -17,15 +17,18 @@ public class UserHealthProfileService {
     private final UserHealthProfileRepository repository;
 
     @Transactional
-    public UserHealthProfileRecord saveOrUpdate(long userId, double weightKg, Double heightCm,
+    public UserHealthProfileRecord saveOrUpdate(long userId, Double weightKg, Double heightCm,
                                                   Integer age, String gender,
-                                                  String activityLevel, String goal) {
+                                                  String activityLevel, String goal,
+                                                  String dietaryRestrictions) {
+        validate(weightKg, heightCm, age, gender, activityLevel, goal);
         UserHealthProfileRecord record = new UserHealthProfileRecord(
                 0L, userId, weightKg, heightCm, age, gender,
-                activityLevel, goal, OffsetDateTime.now(), OffsetDateTime.now()
+                activityLevel, goal, dietaryRestrictions, OffsetDateTime.now(), OffsetDateTime.now()
         );
         UserHealthProfileRecord saved = repository.upsert(record);
-        log.info("User health profile saved/updated userId={} weightKg={} goal={}", userId, weightKg, goal);
+        log.info("User health profile saved/updated userHash={} fieldsPresent={}",
+                Integer.toHexString(Long.hashCode(userId)), presentFieldCount(saved));
         return saved;
     }
 
@@ -38,7 +41,45 @@ public class UserHealthProfileService {
     public double getWeightKg(long userId) {
         return repository.findByUserId(userId)
                 .map(UserHealthProfileRecord::weightKg)
+                .filter(weight -> weight != null && weight > 0)
                 .orElseThrow(() -> new IllegalStateException(
-                        "User health profile not found for userId=" + userId));
+                        "User health profile weight is unavailable"));
+    }
+
+    private void validate(Double weightKg, Double heightCm, Integer age, String gender,
+                          String activityLevel, String goal) {
+        if (weightKg != null && (weightKg <= 0 || weightKg > 500)) {
+            throw new IllegalArgumentException("INVALID_WEIGHT");
+        }
+        if (heightCm != null && (heightCm <= 0 || heightCm > 300)) {
+            throw new IllegalArgumentException("INVALID_HEIGHT");
+        }
+        if (age != null && (age < 0 || age > 120)) {
+            throw new IllegalArgumentException("INVALID_AGE");
+        }
+        if (gender != null && !java.util.Set.of("MALE", "FEMALE").contains(gender)) {
+            throw new IllegalArgumentException("INVALID_SEX");
+        }
+        if (activityLevel != null && !java.util.Set.of(
+                "SEDENTARY", "LIGHTLY_ACTIVE", "MODERATELY_ACTIVE", "VERY_ACTIVE", "EXTRA_ACTIVE")
+                .contains(activityLevel)) {
+            throw new IllegalArgumentException("INVALID_ACTIVITY_LEVEL");
+        }
+        if (goal != null && !java.util.Set.of("FAT_LOSS", "MAINTENANCE", "MUSCLE_GAIN", "WEIGHT_GAIN")
+                .contains(goal)) {
+            throw new IllegalArgumentException("INVALID_GOAL");
+        }
+    }
+
+    private int presentFieldCount(UserHealthProfileRecord record) {
+        int count = 0;
+        if (record.weightKg() != null) count++;
+        if (record.heightCm() != null) count++;
+        if (record.age() != null) count++;
+        if (record.gender() != null) count++;
+        if (record.activityLevel() != null) count++;
+        if (record.goal() != null) count++;
+        if (record.dietaryRestrictions() != null) count++;
+        return count;
     }
 }

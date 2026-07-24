@@ -14,9 +14,10 @@ import org.springframework.stereotype.Service;
 @Service
 public class EnergyInService {
 
-    private static final BigDecimal MIN_ADULT_TARGET_KCAL = BigDecimal.valueOf(1000);
-    private static final BigDecimal FAT_LOSS_ADJUSTMENT = BigDecimal.valueOf(-500);
-    private static final BigDecimal WEIGHT_GAIN_ADJUSTMENT = BigDecimal.valueOf(300);
+    private static final BigDecimal MAX_FAT_LOSS_ADJUSTMENT = BigDecimal.valueOf(500);
+    private static final BigDecimal MAX_MUSCLE_GAIN_ADJUSTMENT = BigDecimal.valueOf(300);
+    private static final BigDecimal FAT_LOSS_RATE = new BigDecimal("0.20");
+    private static final BigDecimal MUSCLE_GAIN_RATE = new BigDecimal("0.15");
     private static final BigDecimal ADULT_AGE = BigDecimal.valueOf(18);
     private static final BigDecimal MAX_AGE = BigDecimal.valueOf(120);
 
@@ -30,21 +31,25 @@ public class EnergyInService {
         if (invalid != null) {
             return invalid;
         }
+        if (request.ageYears().compareTo(ADULT_AGE) < 0) {
+            return EnergyInResult.failure("UNSUPPORTED_AGE_GROUP", "未成年人不适用当前成人能量规划公式");
+        }
         BigDecimal bmr = calculateBmr(request);
         BigDecimal maintenance = rounded(bmr.multiply(request.activityLevel().factor()));
-        if (request.ageYears().compareTo(ADULT_AGE) < 0) {
-            return EnergyInResult.success("SCHOFIELD", bmr, request.activityLevel().factor(), maintenance,
-                    request.goal(), BigDecimal.ZERO, maintenance,
-                    List.of("未成年人仅提供维持能量估算，不提供固定减脂或增重能量计划。", "结果为估算值，不构成医疗建议。"));
-        }
         BigDecimal adjustment = goalAdjustment(request.goal());
-        BigDecimal target = rounded(maintenance.add(adjustment));
-        if (target.compareTo(MIN_ADULT_TARGET_KCAL) < 0) {
-            return EnergyInResult.failure("UNSAFE_TARGET_INTAKE", "成人计划摄入能量低于安全下限");
+        if (request.goal() == EnergyGoal.FAT_LOSS) {
+            adjustment = maintenance.multiply(FAT_LOSS_RATE).min(MAX_FAT_LOSS_ADJUSTMENT).negate();
+        } else if (request.goal() == EnergyGoal.MUSCLE_GAIN) {
+            adjustment = maintenance.multiply(MUSCLE_GAIN_RATE).min(MAX_MUSCLE_GAIN_ADJUSTMENT);
         }
+        adjustment = rounded(adjustment);
+        BigDecimal proposedTarget = rounded(maintenance.add(adjustment));
+        BigDecimal target = proposedTarget.max(bmr);
+        List<String> warnings = proposedTarget.compareTo(bmr) < 0
+                ? List.of("计划摄入已截断到基础代谢估算值以上。", "结果为参考估算，不构成医疗建议。")
+                : List.of("结果为参考估算，不构成医疗建议。");
         return EnergyInResult.success("MIFFLIN_ST_JEOR", bmr, request.activityLevel().factor(), maintenance,
-                request.goal(), adjustment, target,
-                List.of("结果为成年人日常能量需求估算值，不构成医疗或营养治疗建议。"));
+                request.goal(), adjustment, target, warnings);
     }
 
     /** 一次性收集全部缺失参数，避免模型逐项追问。 */
@@ -76,35 +81,20 @@ public class EnergyInService {
         return null;
     }
 
-    /** 成人使用 Mifflin-St Jeor，未成年人按性别和年龄段使用 Schofield。 */
+    /** 成年人使用 Mifflin-St Jeor。 */
     private BigDecimal calculateBmr(EnergyInRequest request) {
-        if (request.ageYears().compareTo(ADULT_AGE) >= 0) {
-            BigDecimal result = request.weightKg().multiply(BigDecimal.TEN)
-                    .add(request.heightCm().multiply(BigDecimal.valueOf(6.25)))
-                    .subtract(request.ageYears().multiply(BigDecimal.valueOf(5)));
-            return rounded(result.add(request.sex() == BiologicalSex.MALE ? BigDecimal.valueOf(5) : BigDecimal.valueOf(-161)));
-        }
-        return rounded(schofieldBmr(request.sex(), request.ageYears(), request.weightKg()));
-    }
-
-    /** 使用 Schofield 体重公式估算0至17岁人群的基础代谢。 */
-    private BigDecimal schofieldBmr(BiologicalSex sex, BigDecimal ageYears, BigDecimal weightKg) {
-        if (sex == BiologicalSex.MALE) {
-            if (ageYears.compareTo(BigDecimal.valueOf(3)) < 0) return weightKg.multiply(BigDecimal.valueOf(59.512)).subtract(BigDecimal.valueOf(30.4));
-            if (ageYears.compareTo(BigDecimal.TEN) < 0) return weightKg.multiply(BigDecimal.valueOf(22.706)).add(BigDecimal.valueOf(504.3));
-            return weightKg.multiply(BigDecimal.valueOf(17.686)).add(BigDecimal.valueOf(658.2));
-        }
-        if (ageYears.compareTo(BigDecimal.valueOf(3)) < 0) return weightKg.multiply(BigDecimal.valueOf(58.317)).subtract(BigDecimal.valueOf(31.1));
-        if (ageYears.compareTo(BigDecimal.TEN) < 0) return weightKg.multiply(BigDecimal.valueOf(20.315)).add(BigDecimal.valueOf(485.9));
-        return weightKg.multiply(BigDecimal.valueOf(13.384)).add(BigDecimal.valueOf(692.6));
+        BigDecimal result = request.weightKg().multiply(BigDecimal.TEN)
+                .add(request.heightCm().multiply(BigDecimal.valueOf(6.25)))
+                .subtract(request.ageYears().multiply(BigDecimal.valueOf(5)));
+        return rounded(result.add(request.sex() == BiologicalSex.MALE
+                ? BigDecimal.valueOf(5)
+                : BigDecimal.valueOf(-161)));
     }
 
     /** 将成人目标映射为固定能量调整量。 */
     private BigDecimal goalAdjustment(EnergyGoal goal) {
         return switch (goal) {
-            case MAINTAIN -> BigDecimal.ZERO;
-            case FAT_LOSS -> FAT_LOSS_ADJUSTMENT;
-            case WEIGHT_GAIN -> WEIGHT_GAIN_ADJUSTMENT;
+            case MAINTENANCE, FAT_LOSS, MUSCLE_GAIN -> BigDecimal.ZERO;
         };
     }
 
