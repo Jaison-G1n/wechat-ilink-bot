@@ -21,7 +21,7 @@ public class RecipeChatService {
 
         recipeRequirementSaveService.save(request);
 
-        RecipeContext context = recipeTool.generateRecipe(request);
+        RecipeContext context = recipeTool.generateRecipe(request, null);
 
         return chatClient
                 .prompt()
