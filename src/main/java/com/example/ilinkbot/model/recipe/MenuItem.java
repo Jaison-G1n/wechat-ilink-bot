@@ -9,6 +9,6 @@ public class MenuItem {
 
     private String name;
     private String type;
-    private List<String> ingredients;
+    private List<PlannedIngredient> ingredients;
     private Double price;
 }

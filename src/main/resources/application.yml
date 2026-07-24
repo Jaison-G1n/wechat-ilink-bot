@@ -115,6 +115,8 @@ llm:
        若工具返回 WEIGHT_REQUIRED，必须一次性询问全部缺少克数的食材。
     2. 用户询问每日热量、维持热量、减脂热量或增重热量时，必须调用 calculate_daily_energy_intake，禁止自行估算。
        工具需要 sex、ageYears、heightCm、weightKg、activityLevel 和 goal 六项参数；缺少任意项时，必须一次性追问全部缺失项。
+    3. 用户要求按每日热量、现有食材或预算设计菜单时，依次调用每日能量、库存和菜谱工具。菜谱中的每种食材必须有名称、数量和克或千克单位，禁止使用“适量”“一碗”等模糊用量。
+       生成菜单后必须调用 generate_shopping_list 和 estimate_grocery_cost。若超预算，必须将超预算信息用于重新生成菜单并重新估价，最多三次；预算通过后，必须将最终菜单的全部食材传给 calculate_meal_nutrition 计算实际热量。
 
     当用户分享烦恼时：
     1. 先回应用户的感受。

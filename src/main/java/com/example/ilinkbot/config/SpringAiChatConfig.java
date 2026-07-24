@@ -5,6 +5,8 @@ import com.example.ilinkbot.tool.DateTool;
 import com.example.ilinkbot.tool.EnergyInTool;
 import com.example.ilinkbot.tool.NutritionTool;
 import com.example.ilinkbot.tool.ReminderTool;
+import com.example.ilinkbot.tool.RecipeTool;
+import com.example.ilinkbot.tool.GroceryTool;
 import com.example.ilinkbot.tool.WeatherTool;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.context.annotation.Bean;
@@ -22,11 +24,13 @@ public class SpringAiChatConfig {
             DateTool dateTool,
             ReminderTool reminderTool,
             NutritionTool nutritionTool,
-            EnergyInTool energyInTool
+            EnergyInTool energyInTool,
+            RecipeTool recipeTool,
+            GroceryTool groceryTool
     ) {
         return builder
                 .defaultSystem(properties.getSystemPrompt())
-                .defaultTools(weatherTool, pantryTool, dateTool, reminderTool, nutritionTool, energyInTool)
+                .defaultTools(weatherTool, pantryTool, dateTool, reminderTool, nutritionTool, energyInTool, recipeTool, groceryTool)
                 .build();
     }
 }

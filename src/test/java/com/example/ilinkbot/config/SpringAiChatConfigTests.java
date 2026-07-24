@@ -11,6 +11,8 @@ import com.example.ilinkbot.tool.WeatherTool;
 import com.example.ilinkbot.tool.ReminderTool;
 import com.example.ilinkbot.tool.NutritionTool;
 import com.example.ilinkbot.tool.EnergyInTool;
+import com.example.ilinkbot.tool.RecipeTool;
+import com.example.ilinkbot.tool.GroceryTool;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.chat.client.ChatClient;
 
@@ -26,10 +28,12 @@ class SpringAiChatConfigTests {
         ReminderTool reminderTool = mock(ReminderTool.class);
         NutritionTool nutritionTool = mock(NutritionTool.class);
         EnergyInTool energyInTool = mock(EnergyInTool.class);
+        RecipeTool recipeTool = mock(RecipeTool.class);
+        GroceryTool groceryTool = mock(GroceryTool.class);
         LargeLanguageModelProperties properties = new LargeLanguageModelProperties();
         properties.setSystemPrompt("system prompt");
         when(builder.defaultSystem("system prompt")).thenReturn(builder);
-        when(builder.defaultTools(weatherTool, pantryTool, dateTool, reminderTool, nutritionTool, energyInTool))
+        when(builder.defaultTools(weatherTool, pantryTool, dateTool, reminderTool, nutritionTool, energyInTool, recipeTool, groceryTool))
                 .thenReturn(builder);
         when(builder.build()).thenReturn(expected);
 
@@ -41,12 +45,14 @@ class SpringAiChatConfigTests {
                 dateTool,
                 reminderTool,
                 nutritionTool,
-                energyInTool
+                energyInTool,
+                recipeTool,
+                groceryTool
         );
 
         assertThat(actual).isSameAs(expected);
         verify(builder).defaultSystem("system prompt");
-        verify(builder).defaultTools(weatherTool, pantryTool, dateTool, reminderTool, nutritionTool, energyInTool);
+        verify(builder).defaultTools(weatherTool, pantryTool, dateTool, reminderTool, nutritionTool, energyInTool, recipeTool, groceryTool);
         verify(builder).build();
     }
 }
