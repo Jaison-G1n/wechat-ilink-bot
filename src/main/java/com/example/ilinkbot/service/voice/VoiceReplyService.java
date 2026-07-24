@@ -5,6 +5,7 @@ import com.example.ilinkbot.config.VoiceReplyProperties;
 import com.example.ilinkbot.db.model.ChatMessageRecord;
 import com.example.ilinkbot.db.enums.MediaType;
 import com.example.ilinkbot.db.service.ChatMessagePersistenceService;
+import com.example.ilinkbot.db.service.BotUserPersistenceService;
 import com.example.ilinkbot.db.service.MediaMetadataPersistenceService;
 import com.example.ilinkbot.interaction.ProcessingKind;
 import com.example.ilinkbot.model.voice.GeneratedAudio;
@@ -62,6 +63,8 @@ public class VoiceReplyService {
     private final WechatVoiceSendService voiceSendService;
 
     private final ChatMessagePersistenceService chatMessagePersistenceService;
+    private final BotUserPersistenceService botUserPersistenceService;
+
 
     private final TextToSpeechProperties ttsProperties;
 
@@ -88,6 +91,7 @@ public class VoiceReplyService {
             AudioTranscodeService audioTranscodeService,
             WechatVoiceSendService voiceSendService,
             ChatMessagePersistenceService chatMessagePersistenceService,
+            BotUserPersistenceService botUserPersistenceService,
             TextToSpeechProperties ttsProperties,
             VoiceReplyProperties voiceReplyProperties,
             WechatInteractionService wechatInteractionService,
@@ -103,6 +107,7 @@ public class VoiceReplyService {
         this.audioTranscodeService = audioTranscodeService;
         this.voiceSendService = voiceSendService;
         this.chatMessagePersistenceService = chatMessagePersistenceService;
+        this.botUserPersistenceService = botUserPersistenceService;
         this.ttsProperties = ttsProperties;
         this.voiceReplyProperties = voiceReplyProperties;
         this.wechatInteractionService = wechatInteractionService;
@@ -127,7 +132,7 @@ public class VoiceReplyService {
     ) {
         this(
                 chatService, textToSpeechService, audioTranscodeService, voiceSendService,
-                chatMessagePersistenceService, ttsProperties, voiceReplyProperties,
+                chatMessagePersistenceService, null, ttsProperties, voiceReplyProperties,
                 wechatInteractionService, null, null, null, null, executor, null
         );
     }
@@ -148,10 +153,16 @@ public class VoiceReplyService {
                 audioTranscodeService,
                 voiceSendService,
                 chatMessagePersistenceService,
+                null,
                 ttsProperties,
                 voiceReplyProperties,
                 null,
-                executor
+                null,
+                null,
+                null,
+                null,
+                executor,
+                null
         );
     }
 
@@ -275,7 +286,12 @@ public class VoiceReplyService {
                 voiceSendService.sendText(requestContext.userId(), replyText);
                 return;
             }
-            audio = textToSpeechService.synthesize(preparedText.text());
+            String preferredVoice = botUserPersistenceService.getPreferredVoice(requestContext.userId()).orElse(null);
+            if (preferredVoice != null && !preferredVoice.isBlank()) {
+                audio = textToSpeechService.synthesize(preparedText.text(), preferredVoice);
+            } else {
+                audio = textToSpeechService.synthesize(preparedText.text());
+            }
         } catch (RuntimeException e) {
             log.error("TTS generation failed userId={}", requestContext.userId(), e);
             voiceSendService.sendText(requestContext.userId(), TTS_FAILED_REPLY + "\n\n" + replyText);
