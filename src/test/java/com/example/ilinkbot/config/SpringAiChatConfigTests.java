@@ -8,6 +8,7 @@ import static org.mockito.Mockito.when;
 import com.example.ilinkbot.tool.PantryTool;
 import com.example.ilinkbot.tool.DateTool;
 import com.example.ilinkbot.tool.WeatherTool;
+import com.example.ilinkbot.tool.ReminderTool;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.chat.client.ChatClient;
 
@@ -20,6 +21,7 @@ class SpringAiChatConfigTests {
         WeatherTool weatherTool = mock(WeatherTool.class);
         PantryTool pantryTool = mock(PantryTool.class);
         DateTool dateTool = mock(DateTool.class);
+        ReminderTool reminderTool = mock(ReminderTool.class);
         LargeLanguageModelProperties properties = new LargeLanguageModelProperties();
         properties.setSystemPrompt("system prompt");
         when(builder.defaultSystem("system prompt")).thenReturn(builder);
@@ -31,7 +33,8 @@ class SpringAiChatConfigTests {
                 properties,
                 weatherTool,
                 pantryTool,
-                dateTool
+                dateTool,
+                reminderTool
         );
 
         assertThat(actual).isSameAs(expected);
