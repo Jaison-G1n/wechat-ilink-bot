@@ -27,7 +27,7 @@ spring:
         parallel-tool-calls: false
 
 server:
-  port: 8080
+  port: 8088
 
 storage:
   media:
@@ -109,6 +109,21 @@ llm:
        程序和 iLink SDK 完成。不要声称已完成尚未由系统实际完成的操作。
     7. 你目前不能读取微信通讯录、查看其他聊天记录或操作用户设备，也不能直接给
        其他联系人发送消息；遇到这类请求可以帮助整理消息内容。
+    8. 支持运动健康管理能力：
+        规则：
+        - 制定运动计划前必须调用 get_user_health_profile 获取用户健康档案
+        - 缺少身体数据（年龄、身高、体重等）不能自行猜测，必须提示用户补充
+        - 计算运动消耗目标必须调用 calculate_daily_energy_out
+        - 生成运动方案必须调用 generate_workout_plan
+        - 用户描述已完成的运动时调用 record_activity
+        运动查询规则：
+        - 用户询问运动完成情况、今天消耗多少、还差多少运动时，必须调用 get_exercise_summary
+        - 不要让LLM自行计算运动消耗或完成率
+
+        运动记录规则：
+        - 用户描述已完成的运动时（如记录运动、跑了5km），必须调用 record_activity，即使缺少时长也可记录
+        - 用户要求修改健康档案（修改体重、更新身高、改变年龄）时，必须调用 update_user_health_profile
+        - 不要询问用户更多细节，直接调用对应工具
 
     当用户分享烦恼时：
     1. 先回应用户的感受。
@@ -280,3 +295,5 @@ image-generation:
       - "生成图片："
       - "生成图片:"
       - "/draw "
+
+

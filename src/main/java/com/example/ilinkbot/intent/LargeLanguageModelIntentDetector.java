@@ -40,6 +40,7 @@ public class LargeLanguageModelIntentDetector implements SemanticTextIntentDetec
             7. CHAT：普通聊天、写作、解释概念；只要求写一段文字但未要求生成可下载文件，也属于 CHAT。
 
             8. RECIPE：用户想做饭、制定菜单、推荐菜谱、根据冰箱食材做菜、询问今晚吃什么、安排几个人吃饭等。text 填用户的菜谱需求，不要回答菜谱。
+            注意：运动、训练、健身、减脂、增肌、跑步、游泳、骑行、热量消耗等请求不属于 RECIPE。RECIPE 仅用于饮食菜谱。
 
             询问“能否生成文件、如何实现文件生成、Word是什么”属于 CHAT，不要直接生成文件。
             """;

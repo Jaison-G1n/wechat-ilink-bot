@@ -39,6 +39,7 @@ public class AgentChatService {
             return LargeLanguageModelService.FALLBACK_REPLY;
         }
 
+        log.info("Agent request start userId={} message={}", userId, message);
         long startedAt = System.nanoTime();
         try {
             List<Message> messages = conversationMessages(userId, message, currentExternalMessageId);
@@ -64,6 +65,7 @@ public class AgentChatService {
                     codePointLength(reply),
                     elapsedMillis(startedAt)
             );
+      log.info("agent response userId={} content={}", userId, reply);
             return StringUtils.hasText(reply) ? reply : LargeLanguageModelService.FALLBACK_REPLY;
         } catch (RuntimeException exception) {
             log.warn(
