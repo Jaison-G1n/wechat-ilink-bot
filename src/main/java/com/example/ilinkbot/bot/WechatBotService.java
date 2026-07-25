@@ -5,6 +5,7 @@ import com.example.ilinkbot.db.enums.ChatMessageType;
 import com.example.ilinkbot.config.WechatInteractionProperties;
 import com.example.ilinkbot.db.service.ChatMessagePersistenceService;
 import com.example.ilinkbot.handler.AudioMessageHandler;
+import com.example.ilinkbot.handler.FileMessageHandler;
 import com.example.ilinkbot.handler.ImageMessageHandler;
 import com.example.ilinkbot.bot.message.Message;
 import com.example.ilinkbot.bot.message.InboundMessageContext;
@@ -39,6 +40,8 @@ public class WechatBotService {
 
     private final AudioMessageHandler audioMessageHandler;
 
+    private final FileMessageHandler fileMessageHandler;
+
     private final TextMessageRouter textMessageRouter;
 
     private final WechatInteractionService wechatInteractionService;
@@ -51,12 +54,14 @@ public class WechatBotService {
             ILinkClient client,
             ImageMessageHandler imageMessageHandler,
             AudioMessageHandler audioMessageHandler,
+            FileMessageHandler fileMessageHandler,
             TextMessageRouter textMessageRouter,
             WechatInteractionService wechatInteractionService
     ) {
         this.client = client;
         this.imageMessageHandler = imageMessageHandler;
         this.audioMessageHandler = audioMessageHandler;
+        this.fileMessageHandler = fileMessageHandler;
         this.textMessageRouter = textMessageRouter;
         this.wechatInteractionService = wechatInteractionService;
     }
@@ -65,6 +70,7 @@ public class WechatBotService {
             ILinkClient client,
             ImageMessageHandler imageMessageHandler,
             AudioMessageHandler audioMessageHandler,
+            FileMessageHandler fileMessageHandler,
             TextMessageRouter textMessageRouter,
             ChatMessagePersistenceService chatMessagePersistenceService
     ) {
@@ -72,6 +78,7 @@ public class WechatBotService {
                 client,
                 imageMessageHandler,
                 audioMessageHandler,
+                fileMessageHandler,
                 textMessageRouter,
                 new WechatInteractionService(client, chatMessagePersistenceService, new WechatInteractionProperties())
         );
@@ -154,6 +161,18 @@ public class WechatBotService {
             return;
         }
 
+        Optional<MessageItem> fileItem = findFirstFileItem(items);
+        if (fileItem.isPresent()) {
+            String reply = wechatInteractionService.withTyping(
+                    userId,
+                    () -> fileMessageHandler.handle(userId, fileItem.get(), weixinMessage.getContext_token(), externalMessageId(weixinMessage))
+            );
+            if (StringUtils.hasText(reply)) {
+                sendMessage(userId, reply);
+            }
+            return;
+        }
+
         Message message = toMessage(weixinMessage, items);
         if (!StringUtils.hasText(message.getUserId()) || !StringUtils.hasText(message.getContent())) {
             log.info("Received unsupported message type userId={}", message.getUserId());
@@ -217,6 +236,13 @@ public class WechatBotService {
         return items.stream()
                 .filter(Objects::nonNull)
                 .filter(item -> item.getVoice_item() != null)
+                .findFirst();
+    }
+
+    private Optional<MessageItem> findFirstFileItem(List<MessageItem> items) {
+        return items.stream()
+                .filter(Objects::nonNull)
+                .filter(item -> item.getFile_item() != null)
                 .findFirst();
     }
 }
