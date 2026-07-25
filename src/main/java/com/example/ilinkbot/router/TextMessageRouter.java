@@ -37,6 +37,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
+import com.example.ilinkbot.service.health.HealthOrchestrationHandler;
+import com.example.ilinkbot.model.health.HealthPlanningResult;
 
 @Slf4j
 @Component
@@ -48,33 +50,21 @@ public class TextMessageRouter {
     private static final Set<String> VOICE_PENDING_CANCEL_WORDS = Set.of("取消", "算了", "不用了", "不需要");
 
     private final ImageGenerationCommandHandler imageGenerationCommandHandler;
-
     private final AgentChatService agentChatService;
-
     private final AudioIntentDetector audioIntentDetector;
-
     private final VoiceReplyIntentDetector voiceReplyIntentDetector;
-
     private final VoiceReplyCommandHandler voiceReplyCommandHandler;
-
     private final LastReplyVoiceHandler lastReplyVoiceHandler;
-
     private final SemanticTextIntentDetector semanticTextIntentDetector;
-
     private final FollowUpConversationService followUpConversationService;
-
     private final FileGenerationCommandHandler fileGenerationCommandHandler;
-
     private final VoiceSwitchHandler voiceSwitchHandler;
-
     private final BotUserPersistenceService botUserPersistenceService;
-
     private final RecipeChatService recipeChatService;
-
     private final HealthPlanningRequestParser healthPlanningRequestParser;
     private final HealthPlanningService healthPlanningService;
     private final HealthPlanningResponseFormatter healthPlanningResponseFormatter;
-
+    private final HealthOrchestrationHandler healthOrchestrationHandler;
     private final ConcurrentMap<String, Instant> pendingVoiceQuestions = new ConcurrentHashMap<>();
     private final ConcurrentMap<String, HealthPlanningContext> healthPlanningContexts = new ConcurrentHashMap<>();
 
@@ -98,7 +88,8 @@ public class TextMessageRouter {
             RecipeChatService recipeChatService,
             HealthPlanningRequestParser healthPlanningRequestParser,
             HealthPlanningService healthPlanningService,
-            HealthPlanningResponseFormatter healthPlanningResponseFormatter
+            HealthPlanningResponseFormatter healthPlanningResponseFormatter,
+            HealthOrchestrationHandler healthOrchestrationHandler
     ) {
         this.imageGenerationCommandHandler = imageGenerationCommandHandler;
         this.agentChatService = agentChatService;
@@ -115,6 +106,7 @@ public class TextMessageRouter {
         this.healthPlanningRequestParser = healthPlanningRequestParser;
         this.healthPlanningService = healthPlanningService;
         this.healthPlanningResponseFormatter = healthPlanningResponseFormatter;
+        this.healthOrchestrationHandler = healthOrchestrationHandler;
     }
 
     public TextMessageRouter(
@@ -134,6 +126,7 @@ public class TextMessageRouter {
                 voiceReplyCommandHandler,
                 lastReplyVoiceHandler,
                 semanticTextIntentDetector,
+                null,
                 null,
                 null,
                 null,
@@ -238,9 +231,21 @@ public class TextMessageRouter {
             return TextRouteResult.handled(agentChatService.chat(userId, text, inboundMessageId));
         }
 
+        // 查询类请求：查看健康档案/信息等，直接走 AgentChatService
+        if (isQueryViewProfile(text)) {
+            log.info("流向=路由 步骤=查询类请求（健康信息），走AgentChatService");
+            return TextRouteResult.handled(agentChatService.chat(userId, text, inboundMessageId));
+        }
+
         if (recipeChatService != null && isExplicitDinnerPlanning(text)) {
             log.info("流程=路由 步骤=命中本地晚餐规划 输入字符数={}", text.length());
             return routeRecipe(userId, text);
+        }
+
+        // 层2：统一编排入口 — 同时涉及运动和饮食时走 AgentChatService 的13个工具
+        if (isExplicitCombinedHealthPlanning(text)) {
+            log.info("流向=路由 步骤=健康编排入口 输入字符数={}", text == null ? 0 : text.length());
+            return TextRouteResult.handled(healthOrchestrationHandler.handle(userId, text, inboundMessageId));
         }
 
         TextRouteResult semanticResult = routeBySemanticIntent(userId, text, contextToken, inboundMessageId);
@@ -416,8 +421,18 @@ public class TextMessageRouter {
         if (!parsed.success() || !parsed.complete()) {
             return TextRouteResult.handled(healthPlanningResponseFormatter.missing(parsed));
         }
-        return TextRouteResult.handled(healthPlanningResponseFormatter.format(
-                healthPlanningService.plan(userId, parsed.request())));
+        // 层1：健康规划失败（如健康档案缺失）时降级到 AgentChatService
+        HealthPlanningResult result = healthPlanningService.plan(userId, parsed.request());
+        if (result == null || (!result.success() && result.profile() == null)) {
+            log.warn("健康规划失败（健康档案缺失），降级到AgentChatService");
+            return TextRouteResult.handled(agentChatService.chat(userId, text, null));
+        }
+        return TextRouteResult.handled(healthPlanningResponseFormatter.format(result));
+    }
+
+    private boolean isQueryViewProfile(String text) {
+        if (!containsAny(text, "查看", "查询", "显示")) return false;
+        return containsAny(text, "档案", "我的健康", "信息", "资料", "数据", "记录");
     }
 
     private record HealthPlanningContext(

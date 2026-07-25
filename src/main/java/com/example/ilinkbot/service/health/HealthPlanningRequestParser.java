@@ -115,7 +115,8 @@ public class HealthPlanningRequestParser {
     }
 
     private boolean firstPersonPlanning(String text) {
-        return containsAny(text, "帮我", "我今天", "我今晚", "我正在", "我的健身档案",
+        if (containsAny(text, "查看", "查询", "显示")) return false;
+        return containsAny(text, "帮我", "我今天", "我今晚", "我正在", "我的健康档案",
                 "我的资料", "结合我的", "我想", "我需要", "为我安排", "为我规划")
                 && !hasMultiplePeopleSignal(text);
     }

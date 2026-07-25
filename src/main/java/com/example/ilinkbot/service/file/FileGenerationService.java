@@ -40,7 +40,7 @@ public class FileGenerationService {
     public void generateAndSend(String userId, String request) {
         long startedAt = System.nanoTime();
         try {
-            FileGenerationPlan plan = planningService.plan(request);
+            FileGenerationPlan plan = planningService.plan(userId, request);
             FileGenerator generator = generators.stream().filter(candidate -> candidate.supports(plan.format()))
                     .findFirst().orElseThrow(() -> new IllegalStateException("没有找到文件生成器：" + plan.format()));
             log.info("流程=文件生成 步骤=开始编码 userId={} 格式={} 文件名={}", userId, plan.format(), plan.fileName());

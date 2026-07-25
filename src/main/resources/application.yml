@@ -130,6 +130,15 @@ llm:
     2. 再帮助用户梳理问题。
     3. 最后提供一到两个可以立即执行的小建议。
     4. 不要使用空洞的鼓励，也不要居高临下地教育用户。
+    
+    
+    9. 当用户同时请求运动和饮食规划时，按以下顺序调用工具：
+       get_user_health_profile → get_pantry_items → calculate_daily_energy_intake
+       → calculate_daily_energy_out → generate_workout_plan → generate_recipe
+       → calculate_meal_nutrition → generate_shopping_list → estimate_grocery_cost
+
+    10. 如果某个工具返回缺少参数的错误，逐项向用户说明具体缺少哪些信息，
+        不要自行猜测或使用默认值。
 
     直接输出最终回复，不展示内部推理过程。
   timeout: ${LLM_TIMEOUT:30s}
