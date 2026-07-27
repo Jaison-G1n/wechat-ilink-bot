@@ -7,18 +7,17 @@ import com.example.ilinkbot.db.service.ChatMessagePersistenceService;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.UserMessage;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
 @Slf4j
 @Service
-@RequiredArgsConstructor
 public class AgentChatService {
 
     static final String USER_ID_CONTEXT_KEY = "userId";
@@ -27,10 +26,41 @@ public class AgentChatService {
     private static final String EMPTY_MESSAGE_REPLY = "我还没有收到有效内容";
 
     private final ChatClient agentChatClient;
+    private final ChatClient plainChatClient;
     private final LargeLanguageModelProperties properties;
     private final ChatMessagePersistenceService chatMessagePersistenceService;
 
+    public AgentChatService(
+            @Qualifier("agentChatClient") ChatClient agentChatClient,
+            @Qualifier("plainChatClient") ChatClient plainChatClient,
+            LargeLanguageModelProperties properties,
+            ChatMessagePersistenceService chatMessagePersistenceService
+    ) {
+        this.agentChatClient = agentChatClient;
+        this.plainChatClient = plainChatClient;
+        this.properties = properties;
+        this.chatMessagePersistenceService = chatMessagePersistenceService;
+    }
+
     public String chat(String userId, String message, String currentExternalMessageId) {
+        return chat(agentChatClient, properties.getModel(), "TOOL_AGENT", true,
+                userId, message, currentExternalMessageId);
+    }
+
+    public String chatPlain(String userId, String message, String currentExternalMessageId) {
+        return chat(plainChatClient, properties.getPlainModel(), "PLAIN_CHAT", false,
+                userId, message, currentExternalMessageId);
+    }
+
+    private String chat(
+            ChatClient chatClient,
+            String model,
+            String routePath,
+            boolean toolsEnabled,
+            String userId,
+            String message,
+            String currentExternalMessageId
+    ) {
         if (!StringUtils.hasText(message)) {
             return EMPTY_MESSAGE_REPLY;
         }
@@ -39,7 +69,8 @@ public class AgentChatService {
             return LargeLanguageModelService.FALLBACK_REPLY;
         }
 
-        log.info("Agent request start userHash={} textLength={}", mask(userId), message.length());
+        log.info("Chat request start routePath={} model={} userHash={} textLength={}",
+                routePath, model, mask(userId), message.length());
         long startedAt = System.nanoTime();
         try {
             List<Message> messages = conversationMessages(userId, message, currentExternalMessageId);
@@ -47,30 +78,32 @@ public class AgentChatService {
                     ? Map.of(USER_ID_CONTEXT_KEY, userId)
                     : Map.of();
             log.info(
-                    "Spring AI agent request started model={} inputCodePointLength={} historyMessageCount={}",
-                    properties.getModel(),
+                    "Spring AI chat request started routePath={} model={} inputCodePointLength={} historyMessageCount={}",
+                    routePath,
+                    model,
                     codePointLength(message),
                     messages.size() - 1
             );
 
-            String reply = agentChatClient.prompt()
-                    .messages(messages)
-                    .toolContext(toolContext)
-                    .call()
-                    .content();
+            String reply = toolsEnabled
+                    ? chatClient.prompt().messages(messages).toolContext(toolContext).call().content()
+                    : chatClient.prompt().messages(messages).call().content();
 
             log.info(
-                    "Spring AI agent request completed model={} outputCodePointLength={} elapsedMs={}",
-                    properties.getModel(),
+                    "Spring AI chat request completed routePath={} model={} outputCodePointLength={} elapsedMs={}",
+                    routePath,
+                    model,
                     codePointLength(reply),
                     elapsedMillis(startedAt)
             );
-      log.info("Agent response completed userHash={} replyLength={}", mask(userId), reply == null ? 0 : reply.length());
+            log.info("Chat response completed routePath={} userHash={} replyLength={}",
+                    routePath, mask(userId), reply == null ? 0 : reply.length());
             return StringUtils.hasText(reply) ? reply : LargeLanguageModelService.FALLBACK_REPLY;
         } catch (RuntimeException exception) {
             log.warn(
-                    "Spring AI agent request failed model={} exceptionType={} elapsedMs={}",
-                    properties.getModel(),
+                    "Spring AI chat request failed routePath={} model={} exceptionType={} elapsedMs={}",
+                    routePath,
+                    model,
                     exception.getClass().getSimpleName(),
                     elapsedMillis(startedAt)
             );

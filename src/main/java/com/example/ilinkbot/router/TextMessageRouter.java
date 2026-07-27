@@ -37,7 +37,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
-import com.example.ilinkbot.service.health.HealthOrchestrationHandler;
 import com.example.ilinkbot.model.health.HealthPlanningResult;
 
 @Slf4j
@@ -64,7 +63,7 @@ public class TextMessageRouter {
     private final HealthPlanningRequestParser healthPlanningRequestParser;
     private final HealthPlanningService healthPlanningService;
     private final HealthPlanningResponseFormatter healthPlanningResponseFormatter;
-    private final HealthOrchestrationHandler healthOrchestrationHandler;
+    private final FastTextRouteClassifier fastTextRouteClassifier;
     private final ConcurrentMap<String, Instant> pendingVoiceQuestions = new ConcurrentHashMap<>();
     private final ConcurrentMap<String, HealthPlanningContext> healthPlanningContexts = new ConcurrentHashMap<>();
 
@@ -89,7 +88,7 @@ public class TextMessageRouter {
             HealthPlanningRequestParser healthPlanningRequestParser,
             HealthPlanningService healthPlanningService,
             HealthPlanningResponseFormatter healthPlanningResponseFormatter,
-            HealthOrchestrationHandler healthOrchestrationHandler
+            FastTextRouteClassifier fastTextRouteClassifier
     ) {
         this.imageGenerationCommandHandler = imageGenerationCommandHandler;
         this.agentChatService = agentChatService;
@@ -106,7 +105,7 @@ public class TextMessageRouter {
         this.healthPlanningRequestParser = healthPlanningRequestParser;
         this.healthPlanningService = healthPlanningService;
         this.healthPlanningResponseFormatter = healthPlanningResponseFormatter;
-        this.healthOrchestrationHandler = healthOrchestrationHandler;
+        this.fastTextRouteClassifier = fastTextRouteClassifier;
     }
 
     public TextMessageRouter(
@@ -134,7 +133,7 @@ public class TextMessageRouter {
                 null,
                 null,
                 null,
-                null
+                new FastTextRouteClassifier()
         );
     }
 
@@ -242,19 +241,28 @@ public class TextMessageRouter {
             return routeRecipe(userId, text);
         }
 
-        // 层2：统一编排入口 — 同时涉及运动和饮食时走 AgentChatService 的13个工具
+        // 同时涉及运动和饮食时直接使用本地健康规划编排。
         if (isExplicitCombinedHealthPlanning(text)) {
             log.info("流向=路由 步骤=健康编排入口 输入字符数={}", text == null ? 0 : text.length());
-            return TextRouteResult.handled(healthOrchestrationHandler.handle(userId, text, inboundMessageId));
+            long startedAt = System.nanoTime();
+            log.info("Text route selected routePath=HEALTH_LOCAL source=combined-health textLength={}", text.length());
+            TextRouteResult result = routeHealthPlanning(userId, text);
+            log.info("Text route completed routePath=HEALTH_LOCAL elapsedMs={}", elapsedMillis(startedAt));
+            return result;
         }
 
-        TextRouteResult semanticResult = routeBySemanticIntent(userId, text, contextToken, inboundMessageId);
-        if (semanticResult.handled()) {
-            return semanticResult;
-        }
-
-        String reply = agentChatService.chat(userId, text, inboundMessageId);
-        return TextRouteResult.handled(reply);
+        long routeStartedAt = System.nanoTime();
+        FastTextRoute fastRoute = fastTextRouteClassifier.classify(text);
+        log.info("Text route selected routePath={} source=fast-classifier textLength={} routingElapsedMs={}",
+                fastRoute, text.length(), elapsedMillis(routeStartedAt));
+        return switch (fastRoute) {
+            case PLAIN_CHAT -> TextRouteResult.handled(
+                    agentChatService.chatPlain(userId, text, inboundMessageId));
+            case TOOL_AGENT -> TextRouteResult.handled(
+                    agentChatService.chat(userId, text, inboundMessageId));
+            case SEMANTIC_FALLBACK -> routeSemanticFallback(
+                    userId, text, contextToken, inboundMessageId);
+        };
     }
 
     private boolean consumePendingVoiceQuestion(String userId) {
@@ -326,6 +334,21 @@ public class TextMessageRouter {
     private boolean containsAny(String text, String... values) {
         for (String value : values) if (text.contains(value)) return true;
         return false;
+    }
+
+    private TextRouteResult routeSemanticFallback(
+            String userId,
+            String text,
+            String contextToken,
+            String inboundMessageId
+    ) {
+        long startedAt = System.nanoTime();
+        TextRouteResult semanticResult = routeBySemanticIntent(userId, text, contextToken, inboundMessageId);
+        log.info("Text route semantic fallback completed handled={} elapsedMs={}",
+                semanticResult.handled(), elapsedMillis(startedAt));
+        return semanticResult.handled()
+                ? semanticResult
+                : TextRouteResult.handled(agentChatService.chatPlain(userId, text, inboundMessageId));
     }
 
     private TextRouteResult routeBySemanticIntent(String userId, String text, String contextToken, String inboundMessageId) {
@@ -421,11 +444,10 @@ public class TextMessageRouter {
         if (!parsed.success() || !parsed.complete()) {
             return TextRouteResult.handled(healthPlanningResponseFormatter.missing(parsed));
         }
-        // 层1：健康规划失败（如健康档案缺失）时降级到 AgentChatService
         HealthPlanningResult result = healthPlanningService.plan(userId, parsed.request());
-        if (result == null || (!result.success() && result.profile() == null)) {
-            log.warn("健康规划失败（健康档案缺失），降级到AgentChatService");
-            return TextRouteResult.handled(agentChatService.chat(userId, text, null));
+        if (result == null) {
+            log.warn("Health planning returned no result routePath=HEALTH_LOCAL");
+            return TextRouteResult.handled("健康规划暂时没有完成，请稍后重试。");
         }
         return TextRouteResult.handled(healthPlanningResponseFormatter.format(result));
     }
@@ -433,6 +455,10 @@ public class TextMessageRouter {
     private boolean isQueryViewProfile(String text) {
         if (!containsAny(text, "查看", "查询", "显示")) return false;
         return containsAny(text, "档案", "我的健康", "信息", "资料", "数据", "记录");
+    }
+
+    private long elapsedMillis(long startedAt) {
+        return Duration.ofNanos(System.nanoTime() - startedAt).toMillis();
     }
 
     private record HealthPlanningContext(
