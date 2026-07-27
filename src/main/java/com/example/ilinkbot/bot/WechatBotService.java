@@ -12,6 +12,7 @@ import com.example.ilinkbot.bot.message.InboundMessageContext;
 import com.example.ilinkbot.interaction.ProcessingKind;
 import com.example.ilinkbot.router.TextMessageRouter;
 import com.example.ilinkbot.router.TextRouteResult;
+import com.example.ilinkbot.service.login.LoginQrBrowserService;
 import com.example.ilinkbot.service.wechat.WechatInteractionService;
 import com.github.wechat.ilink.sdk.ILinkClient;
 import com.github.wechat.ilink.sdk.core.exception.ILinkException;
@@ -46,6 +47,8 @@ public class WechatBotService {
 
     private final WechatInteractionService wechatInteractionService;
 
+    private final LoginQrBrowserService loginQrBrowserService;
+
     @Value("${ilink.auto-start:true}")
     private boolean autoStart;
 
@@ -56,7 +59,8 @@ public class WechatBotService {
             AudioMessageHandler audioMessageHandler,
             FileMessageHandler fileMessageHandler,
             TextMessageRouter textMessageRouter,
-            WechatInteractionService wechatInteractionService
+            WechatInteractionService wechatInteractionService,
+            LoginQrBrowserService loginQrBrowserService
     ) {
         this.client = client;
         this.imageMessageHandler = imageMessageHandler;
@@ -64,6 +68,7 @@ public class WechatBotService {
         this.fileMessageHandler = fileMessageHandler;
         this.textMessageRouter = textMessageRouter;
         this.wechatInteractionService = wechatInteractionService;
+        this.loginQrBrowserService = loginQrBrowserService;
     }
 
     public WechatBotService(
@@ -80,7 +85,8 @@ public class WechatBotService {
                 audioMessageHandler,
                 fileMessageHandler,
                 textMessageRouter,
-                new WechatInteractionService(client, chatMessagePersistenceService, new WechatInteractionProperties())
+                new WechatInteractionService(client, chatMessagePersistenceService, new WechatInteractionProperties()),
+                LoginQrBrowserService.disabled()
         );
     }
 
@@ -92,13 +98,17 @@ public class WechatBotService {
         }
 
         log.info("Wechat bot starting");
+        loginQrBrowserService.beginLogin();
         try {
             String qrCode = client.executeLogin();
+            loginQrBrowserService.open(qrCode);
             log.info("Please scan WeChat login QR code\n{}", qrCode);
         } catch (ILinkException e) {
+            loginQrBrowserService.completeLogin("login-start-failed");
             log.error("iLink login failed", e);
             throw new BotException("iLink login failed", e);
         } catch (RuntimeException e) {
+            loginQrBrowserService.completeLogin("login-start-failed");
             log.error("Wechat bot startup failed", e);
             throw new BotException("Wechat bot startup failed", e);
         }
