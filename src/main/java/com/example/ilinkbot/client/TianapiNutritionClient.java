@@ -1,4 +1,4 @@
-package com.example.ilinkbot.client.nutrition;
+package com.example.ilinkbot.client;
 
 import com.example.ilinkbot.config.NutritionProperties;
 import com.example.ilinkbot.exception.TianapiNutritionException;

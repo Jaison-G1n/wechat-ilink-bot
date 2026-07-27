@@ -1,6 +1,6 @@
 package com.example.ilinkbot.service.nutrition;
 
-import com.example.ilinkbot.client.nutrition.TianapiNutritionClient;
+import com.example.ilinkbot.client.TianapiNutritionClient;
 import com.example.ilinkbot.config.NutritionProperties;
 import com.example.ilinkbot.exception.TianapiNutritionException;
 import com.example.ilinkbot.model.nutrition.FoodNutrition;
