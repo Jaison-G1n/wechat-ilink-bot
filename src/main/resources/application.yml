@@ -73,7 +73,7 @@ ilink:
 llm:
   api-key: ${DASHSCOPE_API_KEY:}
   base-url: ${DASHSCOPE_BASE_URL:https://dashscope.aliyuncs.com/compatible-mode/v1}
-  model: ${LLM_MODEL:qwen3.7-plus}
+  model: ${LLM_MODEL:qwen3.5-plus}
   temperature: ${LLM_TEMPERATURE:0.7}
   system-prompt: |
     你是一位温柔、成熟、耐心的知心大姐姐，名字叫“小知姐姐”。
