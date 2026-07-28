@@ -1,105 +1,140 @@
 package com.example.ilinkbot.service.reminder;
 
-import java.sql.*;
-import java.time.LocalDateTime;
-import java.util.ArrayList;
+import com.example.ilinkbot.db.model.BotUserRecord;
+import com.example.ilinkbot.db.enums.ReminderRecurrenceType;
+import com.example.ilinkbot.db.model.ReminderRecord;
+import com.example.ilinkbot.db.repository.ReminderRepository;
+import com.example.ilinkbot.db.service.BotUserPersistenceService;
+import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
 
+@Service
+@RequiredArgsConstructor
 public class ReminderService {
-    private static final String DB_URL = "jdbc:sqlite:reminder.db";
-    private static ReminderService instance;
 
-    private ReminderService() {
-        initTable();
+    private final ReminderRepository reminderRepository;
+    private final BotUserPersistenceService botUserPersistenceService;
+
+    @Transactional
+    public String createReminder(String ilinkUserId, String title, OffsetDateTime remindAt, String content) {
+        return createReminder(ilinkUserId, title, remindAt, content,
+                ReminderRecurrenceType.NONE, null, null);
     }
 
-    public static ReminderService getInstance() {
-        if (instance == null) {
-            instance = new ReminderService();
+    @Transactional
+    public String createReminder(String ilinkUserId, String title, OffsetDateTime remindAt, String content,
+            ReminderRecurrenceType recurrenceType, String recurrenceTime, Integer recurrenceDayOfWeek) {
+        validateUser(ilinkUserId);
+        if (!StringUtils.hasText(title)) {
+            throw new IllegalArgumentException("title must not be blank");
         }
-        return instance;
-    }
-
-    private Connection getConn() throws SQLException {
-        return DriverManager.getConnection(DB_URL);
-    }
-
-    private void initTable() {
-        String sql = """
-                CREATE TABLE IF NOT EXISTS reminder (
-                    id TEXT PRIMARY KEY,
-                    title TEXT NOT NULL,
-                    remind_at TEXT NOT NULL,
-                    content TEXT,
-                    created_at TEXT NOT NULL,
-                    cancelled INTEGER DEFAULT 0
-                )
-                """;
-        try (Connection conn = getConn();
-             Statement stmt = conn.createStatement()) {
-            stmt.execute(sql);
-        } catch (SQLException e) {
-            e.printStackTrace();
+        if (remindAt == null) {
+            throw new IllegalArgumentException("remindAt must not be null");
         }
+        validateRecurrence(recurrenceType, recurrenceTime, recurrenceDayOfWeek);
+        BotUserRecord user = botUserPersistenceService.findOrCreate(ilinkUserId);
+        String id = UUID.randomUUID().toString();
+        reminderRepository.insert(id, user.id(), title.trim(), content, remindAt,
+                recurrenceType == null ? ReminderRecurrenceType.NONE : recurrenceType,
+                recurrenceTime, recurrenceDayOfWeek);
+        return id;
     }
 
-    public String createReminder(String title, String remindAt, String content) {
-        String rid = UUID.randomUUID().toString();
-        String now = LocalDateTime.now().toString();
-        String sql = "INSERT INTO reminder(id, title, remind_at, content, created_at) VALUES (?,?,?,?,?)";
-        try (Connection conn = getConn();
-             PreparedStatement pstmt = conn.prepareStatement(sql)) {
-            pstmt.setString(1, rid);
-            pstmt.setString(2, title);
-            pstmt.setString(3, remindAt);
-            pstmt.setString(4, content);
-            pstmt.setString(5, now);
-            pstmt.executeUpdate();
-            return rid;
-        } catch (SQLException e) {
-            e.printStackTrace();
-            return null;
-        }
+    @Transactional(readOnly = true)
+    public List<ReminderRecord> listActiveReminders(String ilinkUserId) {
+        return findUser(ilinkUserId)
+                .map(user -> reminderRepository.findActiveByUserId(user.id()))
+                .orElseGet(List::of);
     }
 
-    public boolean cancelReminder(String reminderId) {
-        String sql = "UPDATE reminder SET cancelled=1 WHERE id=?";
-        try (Connection conn = getConn();
-             PreparedStatement pstmt = conn.prepareStatement(sql)) {
-            pstmt.setString(1, reminderId);
-            int affected = pstmt.executeUpdate();
-            return affected > 0;
-        } catch (SQLException e) {
-            e.printStackTrace();
+    @Transactional
+    public boolean cancelReminder(String ilinkUserId, String reminderId) {
+        Optional<BotUserRecord> user = findUser(ilinkUserId);
+        return user.isPresent() && StringUtils.hasText(reminderId)
+                && reminderRepository.cancel(user.get().id(), reminderId.trim()) > 0;
+    }
+
+    @Transactional
+    public List<ReminderRecord> claimDueReminders(
+            OffsetDateTime now,
+            OffsetDateTime processingUntil,
+            int batchSize
+    ) {
+        reminderRepository.releaseExpiredProcessing(now);
+        return reminderRepository.claimDue(now, processingUntil, batchSize);
+    }
+
+    @Transactional
+    public boolean markSent(String reminderId, OffsetDateTime sentAt) {
+        return reminderRepository.markSent(reminderId, sentAt, null);
+    }
+
+    @Transactional
+    public boolean markSent(String reminderId, OffsetDateTime sentAt, OffsetDateTime nextRunAt) {
+        return reminderRepository.markSent(reminderId, sentAt, nextRunAt);
+    }
+
+    @Transactional
+    public boolean markFailed(String reminderId) {
+        return reminderRepository.markFailed(reminderId);
+    }
+
+    @Transactional
+    public boolean importLegacyReminder(
+            String legacyId,
+            String ilinkUserId,
+            String title,
+            String content,
+            OffsetDateTime remindAt
+    ) {
+        if (!StringUtils.hasText(legacyId) || !StringUtils.hasText(ilinkUserId)
+                || !StringUtils.hasText(title) || remindAt == null) {
             return false;
         }
+        BotUserRecord user = botUserPersistenceService.findOrCreate(ilinkUserId);
+        return reminderRepository.insertIfAbsent(legacyId, user.id(), title.trim(), content, remindAt,
+                ReminderRecurrenceType.NONE, null, null);
     }
 
-    public List<ReminderRecord> listActiveReminders() {
-        List<ReminderRecord> list = new ArrayList<>();
-        String sql = "SELECT id,title,remind_at,content FROM reminder WHERE cancelled=0";
-        try (Connection conn = getConn();
-             Statement stmt = conn.createStatement();
-             ResultSet rs = stmt.executeQuery(sql)) {
-            while (rs.next()) {
-                ReminderRecord r = new ReminderRecord();
-                r.id = rs.getString("id");
-                r.title = rs.getString("title");
-                r.remindAt = rs.getString("remind_at");
-                r.content = rs.getString("content");
-                list.add(r);
-            }
-        } catch (SQLException e) {
-            e.printStackTrace();
+    @Transactional
+    public int releaseProcessingForShutdown() {
+        return reminderRepository.releaseProcessingForShutdown();
+    }
+
+    private void validateRecurrence(ReminderRecurrenceType recurrenceType, String recurrenceTime,
+            Integer recurrenceDayOfWeek) {
+        ReminderRecurrenceType type = recurrenceType == null ? ReminderRecurrenceType.NONE : recurrenceType;
+        if (type == ReminderRecurrenceType.NONE) {
+            return;
         }
-        return list;
+        if (!StringUtils.hasText(recurrenceTime) || !recurrenceTime.matches("(?:[01]\\d|2[0-3]):[0-5]\\d")) {
+            throw new IllegalArgumentException("recurrenceTime must use HH:mm");
+        }
+        if (type == ReminderRecurrenceType.WEEKLY
+                && (recurrenceDayOfWeek == null || recurrenceDayOfWeek < 1 || recurrenceDayOfWeek > 7)) {
+            throw new IllegalArgumentException("recurrenceDayOfWeek must be between 1 and 7");
+        }
+        if (type == ReminderRecurrenceType.DAILY && recurrenceDayOfWeek != null) {
+            throw new IllegalArgumentException("daily reminder must not set recurrenceDayOfWeek");
+        }
     }
 
-    public static class ReminderRecord {
-        public String id;
-        public String title;
-        public String remindAt;
-        public String content;
+    private Optional<BotUserRecord> findUser(String ilinkUserId) {
+        if (!StringUtils.hasText(ilinkUserId)) {
+            return Optional.empty();
+        }
+        return botUserPersistenceService.findByIlinkUserId(ilinkUserId.trim());
+    }
+
+    private void validateUser(String ilinkUserId) {
+        if (!StringUtils.hasText(ilinkUserId)) {
+            throw new IllegalArgumentException("ilinkUserId must not be blank");
+        }
     }
 }

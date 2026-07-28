@@ -1,6 +1,6 @@
 package com.example.ilinkbot.model.reminder;
 
-import com.example.ilinkbot.service.reminder.ReminderService;
+import com.example.ilinkbot.db.model.ReminderRecord;
 import java.util.List;
 
 public class ReminderListResp {
@@ -20,14 +20,18 @@ public class ReminderListResp {
         private String id;
         private String title;
         private String remindAt;
+        private String nextRunAt;
         private String content;
+        private String recurrence;
 
-        public static ReminderItem fromRecord(ReminderService.ReminderRecord rec) {
+        public static ReminderItem fromRecord(ReminderRecord rec) {
             ReminderItem item = new ReminderItem();
-            item.id = rec.id;
-            item.title = rec.title;
-            item.remindAt = rec.remindAt;
-            item.content = rec.content;
+            item.id = rec.id();
+            item.title = rec.title();
+            item.remindAt = rec.remindAt().toString();
+            item.nextRunAt = rec.nextRunAt() == null ? null : rec.nextRunAt().toString();
+            item.content = rec.content();
+            item.recurrence = rec.recurrenceType().name();
             return item;
         }
 
@@ -37,8 +41,12 @@ public class ReminderListResp {
         public void setTitle(String title) { this.title = title; }
         public String getRemindAt() { return remindAt; }
         public void setRemindAt(String remindAt) { this.remindAt = remindAt; }
+        public String getNextRunAt() { return nextRunAt; }
+        public void setNextRunAt(String nextRunAt) { this.nextRunAt = nextRunAt; }
         public String getContent() { return content; }
         public void setContent(String content) { this.content = content; }
+        public String getRecurrence() { return recurrence; }
+        public void setRecurrence(String recurrence) { this.recurrence = recurrence; }
     }
 
     public boolean isSuccess() { return success; }

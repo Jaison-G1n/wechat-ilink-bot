@@ -4,6 +4,7 @@ import com.example.ilinkbot.model.date.DateResult;
 import java.time.Clock;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
@@ -15,68 +16,86 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
-/** 使用 Java 日期 API 解析中文相对日期和绝对日期。 */
 @Service
 public class DateService {
-
     public static final String INVALID_DATE_EXPRESSION = "INVALID_DATE_EXPRESSION";
     public static final String UNSUPPORTED_DATE_EXPRESSION = "UNSUPPORTED_DATE_EXPRESSION";
-    private static final ZoneId DEFAULT_ZONE = ZoneId.of("Asia/Shanghai");
+    public static final ZoneId DEFAULT_ZONE = ZoneId.of("Asia/Shanghai");
     private static final DateTimeFormatter CHINESE_DATE_FORMATTER = DateTimeFormatter.ofPattern("uuuu年M月d日");
     private static final Pattern ISO_DATE = Pattern.compile("^\\d{4}-\\d{2}-\\d{2}$");
     private static final Pattern CHINESE_DATE = Pattern.compile("^\\d{4}年\\d{1,2}月\\d{1,2}日$");
     private static final Pattern EXPLICIT_WEEKDAY = Pattern.compile(
             "^(本周|这周|上周|上上周|下周|下下周)([一二三四五六日天])$");
     private static final Pattern UPCOMING_WEEKDAY = Pattern.compile("^(?:周|星期|礼拜)([一二三四五六日天])$");
+    // 新增：匹配 X分钟后 / X小时后
+    private static final Pattern OFFSET_MINUTE = Pattern.compile("^(\\d+)分钟后$");
+    private static final Pattern OFFSET_HOUR = Pattern.compile("^(\\d+)小时后$");
     private static final Map<String, Integer> RELATIVE_DAY_OFFSETS = Map.of(
             "大前天", -3, "前天", -2, "昨天", -1, "今天", 0,
             "今日", 0, "明天", 1, "后天", 2, "大后天", 3);
     private static final Map<String, Integer> WEEK_OFFSETS = Map.of(
             "上上周", -2, "上周", -1, "本周", 0, "这周", 0, "下周", 1, "下下周", 2);
-
     private final Clock clock;
-
-    /** 创建使用中国标准时间的日期服务。 */
     @Autowired
     public DateService() {
         this(Clock.system(DEFAULT_ZONE));
     }
-
-    /** 允许测试传入固定时钟，避免测试依赖实际日期。 */
     DateService(Clock clock) {
         this.clock = clock;
     }
-
-    /** 解析相对日期、星期表达式或绝对日期。 */
     public DateResult resolve(String expression) {
         if (!StringUtils.hasText(expression)) {
             return DateResult.failure(expression, INVALID_DATE_EXPRESSION, "date expression is required");
         }
         String normalized = expression.trim().replaceAll("\\s+", "");
-        LocalDate today = LocalDate.now(clock.withZone(DEFAULT_ZONE));
+        LocalDateTime nowDateTime = LocalDateTime.now(clock.withZone(DEFAULT_ZONE));
+        LocalDate today = nowDateTime.toLocalDate();
+
+        // 1. 匹配 N分钟后
+        Matcher minuteMatcher = OFFSET_MINUTE.matcher(normalized);
+        if (minuteMatcher.matches()) {
+            long minutes = Long.parseLong(minuteMatcher.group(1));
+            LocalDateTime target = nowDateTime.plusMinutes(minutes);
+            return fullTimeSuccess(normalized, target);
+        }
+        // 2. 匹配 N小时后
+        Matcher hourMatcher = OFFSET_HOUR.matcher(normalized);
+        if (hourMatcher.matches()) {
+            long hours = Long.parseLong(hourMatcher.group(1));
+            LocalDateTime target = nowDateTime.plusHours(hours);
+            return fullTimeSuccess(normalized, target);
+        }
+        // 3. 原有相对天数（今天/明天）
         Integer relativeOffset = RELATIVE_DAY_OFFSETS.get(normalized);
         if (relativeOffset != null) {
-            return success(normalized, today.plusDays(relativeOffset));
+            LocalDateTime targetDay = today.plusDays(relativeOffset).atStartOfDay();
+            return fullTimeSuccess(normalized, targetDay);
         }
+        // 4. 绝对日期 2026-07-27 / 2026年7月27日
         LocalDate absoluteDate = parseAbsoluteDate(normalized);
         if (absoluteDate != null) {
-            return success(normalized, absoluteDate);
+            LocalDateTime targetDay = absoluteDate.atStartOfDay();
+            return fullTimeSuccess(normalized, targetDay);
         }
+        // 5. 本周/下周周一、周二等
         Matcher explicitWeekday = EXPLICIT_WEEKDAY.matcher(normalized);
         if (explicitWeekday.matches()) {
-            return success(normalized, dateInRelativeWeek(today, WEEK_OFFSETS.get(explicitWeekday.group(1)),
-                    parseDayOfWeek(explicitWeekday.group(2))));
+            LocalDate weekDate = dateInRelativeWeek(today, WEEK_OFFSETS.get(explicitWeekday.group(1)),
+                    parseDayOfWeek(explicitWeekday.group(2)));
+            LocalDateTime targetDay = weekDate.atStartOfDay();
+            return fullTimeSuccess(normalized, targetDay);
         }
+        // 6. 周五、下周一简写
         Matcher upcomingWeekday = UPCOMING_WEEKDAY.matcher(normalized);
         if (upcomingWeekday.matches()) {
-            return success(normalized, today.with(TemporalAdjusters.nextOrSame(
-                    parseDayOfWeek(upcomingWeekday.group(1)))));
+            LocalDate weekDate = today.with(TemporalAdjusters.nextOrSame(
+                    parseDayOfWeek(upcomingWeekday.group(1))));
+            LocalDateTime targetDay = weekDate.atStartOfDay();
+            return fullTimeSuccess(normalized, targetDay);
         }
         return DateResult.failure(normalized, UNSUPPORTED_DATE_EXPRESSION,
-                "date expression is not supported");
+                "不支持该时间表达式，支持：今天、明天、3分钟后、2小时后、2026-07-27、下周一");
     }
-
-    /** 尝试解析 ISO 日期或中文年月日，无法解析时返回 null。 */
     private LocalDate parseAbsoluteDate(String expression) {
         try {
             if (ISO_DATE.matcher(expression).matches()) {
@@ -90,14 +109,10 @@ public class DateService {
         }
         return null;
     }
-
-    /** 根据周偏移和星期计算明确日期，周一视为每周第一天。 */
     private LocalDate dateInRelativeWeek(LocalDate today, int weekOffset, DayOfWeek target) {
         LocalDate monday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
         return monday.plusWeeks(weekOffset).plusDays(target.getValue() - 1L);
     }
-
-    /** 将中文星期字符转换为 Java DayOfWeek。 */
     private DayOfWeek parseDayOfWeek(String value) {
         return switch (value) {
             case "一" -> DayOfWeek.MONDAY;
@@ -110,14 +125,12 @@ public class DateService {
             default -> throw new IllegalArgumentException("unsupported weekday");
         };
     }
-
-    /** 创建包含日期、星期和时区的成功结果。 */
-    private DateResult success(String expression, LocalDate date) {
-        return DateResult.success(expression, date.toString(), chineseDayOfWeek(date.getDayOfWeek()),
-                DEFAULT_ZONE.getId());
+    // 返回完整带时分秒的日期结果
+    private DateResult fullTimeSuccess(String expression, LocalDateTime dateTime) {
+        String dateStr = dateTime.format(DateTimeFormatter.ISO_LOCAL_DATE);
+        String week = chineseDayOfWeek(dateTime.getDayOfWeek());
+        return DateResult.success(expression, dateStr, week, DEFAULT_ZONE.getId());
     }
-
-    /** 将 Java 星期枚举转换为中文显示值。 */
     private String chineseDayOfWeek(DayOfWeek dayOfWeek) {
         return switch (dayOfWeek) {
             case MONDAY -> "星期一";

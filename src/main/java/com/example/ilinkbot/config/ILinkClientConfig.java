@@ -1,6 +1,7 @@
 package com.example.ilinkbot.config;
 
 import com.example.ilinkbot.bot.WechatBotService;
+import com.example.ilinkbot.service.login.LoginQrBrowserService;
 import com.github.wechat.ilink.sdk.ILinkClient;
 import com.github.wechat.ilink.sdk.core.config.ILinkConfig;
 import com.github.wechat.ilink.sdk.core.listener.OnDisconnectListener;
@@ -20,6 +21,7 @@ public class ILinkClientConfig {
     @Bean(destroyMethod = "close")
     public ILinkClient iLinkClient(
             ObjectProvider<WechatBotService> wechatBotServiceProvider,
+            LoginQrBrowserService loginQrBrowserService,
             @Value("${ilink.channel-version}") String channelVersion,
             @Value("${ilink.heartbeat-enabled}") boolean heartbeatEnabled,
             @Value("${ilink.heartbeat-interval-ms}") long heartbeatIntervalMs,
@@ -59,11 +61,13 @@ public class ILinkClientConfig {
                 .onLogin(new OnLoginListener() {
                     @Override
                     public void onLoginSuccess(LoginContext context) {
+                        loginQrBrowserService.completeLogin("login-success");
                         log.info("登录成功 botId={}", context.getBotId());
                     }
 
                     @Override
                     public void onLoginFailure(Throwable throwable) {
+                        loginQrBrowserService.completeLogin("login-failure-or-expired");
                         log.error("登录失败", throwable);
                     }
                 })

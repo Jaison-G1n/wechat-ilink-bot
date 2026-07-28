@@ -1,6 +1,6 @@
 package com.example.ilinkbot.service.weather;
 
-import com.example.ilinkbot.client.weather.QWeatherClient;
+import com.example.ilinkbot.client.QWeatherClient;
 import com.example.ilinkbot.config.WeatherProperties;
 import com.example.ilinkbot.model.weather.WeatherRequest;
 import com.example.ilinkbot.model.weather.WeatherResult;

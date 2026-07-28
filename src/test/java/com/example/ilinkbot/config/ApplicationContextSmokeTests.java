@@ -12,6 +12,9 @@ import com.example.ilinkbot.handler.ImageMessageHandler;
 import com.example.ilinkbot.service.recipe.RecipeChatService;
 import com.example.ilinkbot.service.video.SubtitleVideoService;
 import com.example.ilinkbot.service.voice.VoiceReplyService;
+import com.example.ilinkbot.service.reminder.ReminderDispatchService;
+import com.example.ilinkbot.service.chat.AgentLoopGuard;
+import com.example.ilinkbot.scheduler.ReminderPushScheduler;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import org.junit.jupiter.api.Test;
@@ -42,7 +45,10 @@ class ApplicationContextSmokeTests {
 
     @Test
     void startsContainerWithAgentAndHealthBeans() {
-        assertThat(context.getBean(ChatClient.class)).isNotNull();
+        ChatClient plainChatClient = context.getBean("plainChatClient", ChatClient.class);
+        ChatClient agentChatClient = context.getBean("agentChatClient", ChatClient.class);
+        assertThat(context.getBean(ChatClient.class)).isSameAs(plainChatClient);
+        assertThat(agentChatClient).isNotSameAs(plainChatClient);
         assertThat(context.getBean(HealthPlanningService.class)).isNotNull();
         assertThat(context.getBean(PantryTool.class)).isNotNull();
         assertThat(context.getBean(RecipeTool.class)).isNotNull();
@@ -52,6 +58,10 @@ class ApplicationContextSmokeTests {
         assertThat(context.getBean(ImageMessageHandler.class)).isNotNull();
         assertThat(context.getBean(VoiceReplyService.class)).isNotNull();
         assertThat(context.getBean(SubtitleVideoService.class)).isNotNull();
+        assertThat(context.getBean(ReminderDispatchService.class)).isNotNull();
+        assertThat(context.getBean(ReminderPushScheduler.class)).isNotNull();
+        assertThat(context.getBean("reminderTaskScheduler")).isNotNull();
+        assertThat(context.getBean(AgentLoopGuard.class)).isNotNull();
     }
 
     @Test
