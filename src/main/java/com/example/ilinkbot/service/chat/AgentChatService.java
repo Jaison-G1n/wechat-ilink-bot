@@ -7,6 +7,11 @@ import com.example.ilinkbot.db.service.ChatMessagePersistenceService;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.messages.AssistantMessage;
@@ -29,17 +34,23 @@ public class AgentChatService {
     private final ChatClient plainChatClient;
     private final LargeLanguageModelProperties properties;
     private final ChatMessagePersistenceService chatMessagePersistenceService;
+    private final AgentLoopGuard agentLoopGuard;
+    private final ExecutorService agentLoopExecutor;
 
     public AgentChatService(
             @Qualifier("agentChatClient") ChatClient agentChatClient,
             @Qualifier("plainChatClient") ChatClient plainChatClient,
             LargeLanguageModelProperties properties,
-            ChatMessagePersistenceService chatMessagePersistenceService
+            ChatMessagePersistenceService chatMessagePersistenceService,
+            AgentLoopGuard agentLoopGuard,
+            @Qualifier("agentLoopExecutor") ExecutorService agentLoopExecutor
     ) {
         this.agentChatClient = agentChatClient;
         this.plainChatClient = plainChatClient;
         this.properties = properties;
         this.chatMessagePersistenceService = chatMessagePersistenceService;
+        this.agentLoopGuard = agentLoopGuard;
+        this.agentLoopExecutor = agentLoopExecutor;
     }
 
     public String chat(String userId, String message, String currentExternalMessageId) {
@@ -86,7 +97,7 @@ public class AgentChatService {
             );
 
             String reply = toolsEnabled
-                    ? chatClient.prompt().messages(messages).toolContext(toolContext).call().content()
+                    ? callAgentWithBoundaries(chatClient, messages, toolContext, routePath, model)
                     : chatClient.prompt().messages(messages).call().content();
 
             log.info(
@@ -110,6 +121,54 @@ public class AgentChatService {
             log.debug("Spring AI agent request failure detail", exception);
             return LargeLanguageModelService.FALLBACK_REPLY;
         }
+    }
+
+    private String callAgentWithBoundaries(
+            ChatClient chatClient,
+            List<Message> messages,
+            Map<String, Object> toolContext,
+            String routePath,
+            String model
+    ) {
+        Future<AgentCallResult> future = agentLoopExecutor.submit(() -> {
+            agentLoopGuard.begin(routePath, model);
+            try {
+                String reply = chatClient.prompt()
+                        .messages(messages)
+                        .toolContext(toolContext)
+                        .call()
+                        .content();
+                return new AgentCallResult(reply, agentLoopGuard.end());
+            } catch (RuntimeException exception) {
+                agentLoopGuard.end();
+                throw exception;
+            }
+        });
+        try {
+            AgentCallResult result = future.get(properties.getAgentTimeout().toMillis(), TimeUnit.MILLISECONDS);
+            log.info("Agent tool loop completed routePath={} model={} iterations={} toolCalls={} limitReached={}",
+                    routePath, model, result.loopResult().iterations(), result.loopResult().toolCalls(),
+                    result.loopResult().limitReached());
+            return result.reply();
+        } catch (TimeoutException exception) {
+            future.cancel(true);
+            log.warn("Agent tool loop timed out routePath={} model={} timeoutMs={}",
+                    routePath, model, properties.getAgentTimeout().toMillis());
+            return LargeLanguageModelService.FALLBACK_REPLY;
+        } catch (InterruptedException exception) {
+            future.cancel(true);
+            Thread.currentThread().interrupt();
+            return LargeLanguageModelService.FALLBACK_REPLY;
+        } catch (ExecutionException exception) {
+            Throwable cause = exception.getCause() == null ? exception : exception.getCause();
+            if (cause instanceof RuntimeException runtimeException) {
+                throw runtimeException;
+            }
+            throw new IllegalStateException(cause);
+        }
+    }
+
+    private record AgentCallResult(String reply, AgentLoopGuard.LoopResult loopResult) {
     }
 
     private List<Message> conversationMessages(
@@ -170,7 +229,7 @@ public class AgentChatService {
     }
 
     private String mask(String userId) {
-        return Integer.toHexString(userId.hashCode());
+        return userId == null ? "unknown" : Integer.toHexString(userId.hashCode());
     }
 
 }

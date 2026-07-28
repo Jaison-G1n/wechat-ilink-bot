@@ -77,16 +77,23 @@ public class WechatInteractionService {
     }
 
     public void sendText(String userId, String text) {
+        sendTextWithResult(userId, text);
+    }
+
+    public boolean sendTextWithResult(String userId, String text) {
         try {
             client.sendText(userId, text);
             chatMessagePersistenceService.saveOutboundText(userId, text);
             log.info("Sent text reply userId={} length={}", userId, text == null ? 0 : text.length());
+            return true;
         } catch (ILinkException e) {
             chatMessagePersistenceService.saveFailedOutboundText(userId, text, e.getMessage());
             log.error("iLink text send failed userId={}", userId, e);
+            return false;
         } catch (IOException e) {
             chatMessagePersistenceService.saveFailedOutboundText(userId, text, e.getMessage());
             log.error("Text send failed userId={}", userId, e);
+            return false;
         }
     }
 

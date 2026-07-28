@@ -24,4 +24,8 @@ public class LargeLanguageModelProperties {
     private String systemPrompt = "你是一位温柔、成熟、耐心的知心大姐姐。";
 
     private Duration timeout = Duration.ofSeconds(30);
+
+    private int maxToolIterations = 8;
+
+    private Duration agentTimeout = Duration.ofSeconds(45);
 }

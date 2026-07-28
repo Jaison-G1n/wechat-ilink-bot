@@ -1,96 +1,157 @@
 package com.example.ilinkbot.tool;
 
-import com.example.ilinkbot.service.reminder.ReminderService;
+import com.example.ilinkbot.db.enums.ReminderRecurrenceType;
+import com.example.ilinkbot.model.date.DateResult;
 import com.example.ilinkbot.model.reminder.ReminderListResp;
 import com.example.ilinkbot.model.reminder.ReminderRequest;
 import com.example.ilinkbot.model.reminder.ReminderResp;
-import com.example.ilinkbot.model.date.DateResult;
-import com.example.ilinkbot.service.date.DateService;
+import com.example.ilinkbot.service.reminder.ReminderService;
+import java.time.DayOfWeek;
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.ai.chat.model.ToolContext;
 import org.springframework.ai.tool.annotation.Tool;
 import org.springframework.stereotype.Component;
-import java.time.LocalDateTime;
-import java.time.ZoneId;
-import java.time.format.DateTimeFormatter;
 
 @Component
 @RequiredArgsConstructor
 public class ReminderTool {
-    private final DateTool dateTool;
-    private final DateService dateService;
-    private final ReminderService reminderService = ReminderService.getInstance();
+
     private static final ZoneId ZONE = ZoneId.of("Asia/Shanghai");
-    private static final DateTimeFormatter ISO_FULL = DateTimeFormatter.ISO_OFFSET_DATE_TIME;
+    private static final DateTimeFormatter TIME_FORMAT = DateTimeFormatter.ofPattern("HH:mm");
 
-    @Tool(name = "create_reminder", description = "创建生活提醒。创建提醒属于写操作，必须等待用户确认方案后再执行。remindAt支持：今天、3分钟后、2小时后、下周一、2026-07-22，内部自动转为带时分秒时区ISO格式：2026-07-27T15:22:30+08:00")
+    private final DateTool dateTool;
+    private final ReminderService reminderService;
+
+    @Tool(name = "create_reminder", description = "Create a one-time or recurring reminder. "
+            + "The caller must get user confirmation before executing this write operation. "
+            + "For one-time reminders use remindAt such as 10 minutes later, tomorrow, or ISO datetime. "
+            + "For daily reminders set recurrence=DAILY and repeatTime=HH:mm. "
+            + "For weekly reminders set recurrence=WEEKLY, repeatTime=HH:mm and repeatWeekday=1..7.")
     public ReminderResp createReminder(ReminderRequest request, ToolContext context) {
-        String userId = context.getContext().get("userId").toString();
-        System.out.printf("[Tool create_reminder] userId=%s, rawRemindExpr=%s%n", userId, request.getRemindAt());
-        if (request.getTitle() == null || request.getTitle().isBlank()) {
-            return ReminderResp.fail("title不能为空");
+        String userId = userId(context);
+        if (request == null || blank(request.getTitle())) {
+            return ReminderResp.fail("title must not be blank");
         }
-        if (request.getRemindAt() == null || request.getRemindAt().isBlank()) {
-            return ReminderResp.fail("remindAt时间不能为空");
-        }
-        DateResult dateResult = dateTool.resolveDate(request.getRemindAt());
-        if (!dateResult.success()) {
-            return ReminderResp.fail("时间解析失败：" + dateResult.errorMessage());
-        }
-        // 重新计算完整带时分秒的ZonedDateTime
-        String expr = request.getRemindAt();
-        LocalDateTime targetLocal;
-        if (expr.contains("分钟后") || expr.contains("小时后")) {
-            // 时分偏移：基于当前时间偏移
-            targetLocal = LocalDateTime.now(ZONE);
-            if (expr.contains("分钟后")) {
-                long m = Long.parseLong(expr.replace("分钟后", ""));
-                targetLocal = targetLocal.plusMinutes(m);
-            } else {
-                long h = Long.parseLong(expr.replace("小时后", ""));
-                targetLocal = targetLocal.plusHours(h);
-            }
-        } else {
-            // 日期类：当天0点
-            targetLocal = LocalDateTime.parse(dateResult.date() + "T00:00:00");
-        }
-        String standardRemindAt = targetLocal.atZone(ZONE).format(ISO_FULL);
-        String rid = reminderService.createReminder(userId, request.getTitle(), standardRemindAt, request.getContent());
-        if (rid != null) {
-            return ReminderResp.ok(rid);
-        } else {
-            return ReminderResp.fail("数据库创建提醒失败");
+        ReminderRecurrenceType recurrence;
+        try {
+            recurrence = parseRecurrence(request.getRecurrence());
+            OffsetDateTime remindAt = resolveReminderAt(request, recurrence);
+            String id = recurrence == ReminderRecurrenceType.NONE
+                    ? reminderService.createReminder(userId, request.getTitle(), remindAt, request.getContent())
+                    : reminderService.createReminder(userId, request.getTitle(), remindAt,
+                    request.getContent(), recurrence, normalizedTime(request.getRepeatTime()),
+                    request.getRepeatWeekday());
+            return ReminderResp.ok(id);
+        } catch (IllegalArgumentException exception) {
+            return ReminderResp.fail(exception.getMessage());
         }
     }
 
-    @Tool(name = "cancel_reminder", description = "根据提醒唯一ID取消已创建的提醒，传入reminderId")
+    @Tool(name = "cancel_reminder", description = "Cancel a reminder owned by the current user. Pass reminderId.")
     public ReminderResp cancelReminder(String reminderId, ToolContext context) {
-        String userId = context.getContext().get("userId").toString();
-        System.out.printf("[Tool cancel_reminder] userId=%s, reminderId=%s%n", userId, reminderId);
-        if (reminderId == null || reminderId.isBlank()) {
-            return ReminderResp.fail("reminderId不能为空");
+        String userId = userId(context);
+        if (blank(reminderId)) {
+            return ReminderResp.fail("reminderId must not be blank");
         }
-        boolean ok = reminderService.cancelReminder(reminderId);
-        if (ok) {
-            return ReminderResp.ok(reminderId);
-        } else {
-            return ReminderResp.fail("未找到对应提醒或取消失败");
-        }
+        return reminderService.cancelReminder(userId, reminderId)
+                ? ReminderResp.ok(reminderId)
+                : ReminderResp.fail("reminder not found or already completed");
     }
 
-    @Tool(name = "list_reminders", description = "查询当前用户所有有效的未取消、未推送提醒，不需要传入参数")
+    @Tool(name = "list_reminders", description = "List active reminders owned by the current user.")
     public ReminderListResp listReminders(ToolContext context) {
-        String userId = context.getContext().get("userId").toString();
-        System.out.printf("[Tool list_reminders] userId=%s%n", userId);
-        var records = reminderService.listActiveReminders();
-        var items = records.stream()
-                // 1. 当前用户
-                .filter(r -> userId.equals(r.userId))
-                // 2. 未推送（核心：已推送notified=1直接过滤）
-                .filter(r -> r.notified == 0)
-                .peek(r -> System.out.printf("[提醒过滤] rid=%s notified=%d%n", r.id, r.notified))
+        String userId = userId(context);
+        var items = reminderService.listActiveReminders(userId).stream()
                 .map(ReminderListResp.ReminderItem::fromRecord)
                 .toList();
         return ReminderListResp.ok(items);
+    }
+
+    private OffsetDateTime resolveReminderAt(ReminderRequest request, ReminderRecurrenceType recurrence) {
+        if (recurrence != ReminderRecurrenceType.NONE) {
+            LocalTime time = parseTime(request.getRepeatTime());
+            OffsetDateTime now = OffsetDateTime.now(ZONE);
+            LocalDate date = now.toLocalDate();
+            if (recurrence == ReminderRecurrenceType.DAILY) {
+                OffsetDateTime candidate = date.atTime(time).atZone(ZONE).toOffsetDateTime();
+                return candidate.isAfter(now) ? candidate : date.plusDays(1).atTime(time)
+                        .atZone(ZONE).toOffsetDateTime();
+            }
+            Integer weekday = request.getRepeatWeekday();
+            if (weekday == null || weekday < 1 || weekday > 7) {
+                throw new IllegalArgumentException("repeatWeekday must be between 1 and 7");
+            }
+            DayOfWeek target = DayOfWeek.of(weekday);
+            OffsetDateTime candidate = date.atTime(time).atZone(ZONE).toOffsetDateTime();
+            int days = (target.getValue() - date.getDayOfWeek().getValue() + 7) % 7;
+            if (days == 0 && !candidate.isAfter(now)) {
+                days = 7;
+            }
+            return date.plusDays(days).atTime(time).atZone(ZONE).toOffsetDateTime();
+        }
+        if (blank(request.getRemindAt())) {
+            throw new IllegalArgumentException("remindAt must not be blank");
+        }
+        DateResult dateResult = dateTool.resolveDate(request.getRemindAt());
+        if (!dateResult.success()) {
+            throw new IllegalArgumentException("time expression could not be parsed: " + dateResult.errorMessage());
+        }
+        String normalized = request.getRemindAt().trim().replaceAll("\\s+", "");
+        if (normalized.matches("\\d+分钟后")) {
+            return OffsetDateTime.now(ZONE).plusMinutes(Long.parseLong(normalized.replace("分钟后", "")));
+        }
+        if (normalized.matches("\\d+小时后")) {
+            return OffsetDateTime.now(ZONE).plusHours(Long.parseLong(normalized.replace("小时后", "")));
+        }
+        try {
+            return OffsetDateTime.parse(normalized);
+        } catch (DateTimeParseException ignored) {
+            return LocalDate.parse(dateResult.date()).atStartOfDay(ZONE).toOffsetDateTime();
+        }
+    }
+
+    private ReminderRecurrenceType parseRecurrence(String value) {
+        if (blank(value)) {
+            return ReminderRecurrenceType.NONE;
+        }
+        try {
+            return ReminderRecurrenceType.valueOf(value.trim().toUpperCase());
+        } catch (IllegalArgumentException exception) {
+            throw new IllegalArgumentException("recurrence must be NONE, DAILY, or WEEKLY");
+        }
+    }
+
+    private LocalTime parseTime(String value) {
+        if (blank(value)) {
+            throw new IllegalArgumentException("repeatTime must use HH:mm");
+        }
+        try {
+            return LocalTime.parse(value.trim(), TIME_FORMAT);
+        } catch (DateTimeParseException exception) {
+            throw new IllegalArgumentException("repeatTime must use HH:mm");
+        }
+    }
+
+    private String normalizedTime(String value) {
+        return blank(value) ? null : value.trim();
+    }
+
+    private boolean blank(String value) {
+        return value == null || value.isBlank();
+    }
+
+    private String userId(ToolContext context) {
+        Object value = context == null || context.getContext() == null
+                ? null : context.getContext().get("userId");
+        if (value == null || value.toString().isBlank()) {
+            throw new IllegalArgumentException("userId context is required");
+        }
+        return value.toString();
     }
 }

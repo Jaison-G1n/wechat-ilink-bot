@@ -25,9 +25,22 @@ spring:
         timeout: ${LLM_TIMEOUT:30s}
         max-retries: ${LLM_MAX_RETRIES:1}
         parallel-tool-calls: false
+  lifecycle:
+    timeout-per-shutdown-phase: ${SPRING_LIFECYCLE_SHUTDOWN_TIMEOUT:45s}
 
 server:
   port: 8088
+
+reminder:
+  enabled: ${REMINDER_ENABLED:true}
+  scan-interval: ${REMINDER_SCAN_INTERVAL:60s}
+  scan-initial-delay: ${REMINDER_SCAN_INITIAL_DELAY:10s}
+  processing-timeout: ${REMINDER_PROCESSING_TIMEOUT:5m}
+  shutdown-timeout: ${REMINDER_SHUTDOWN_TIMEOUT:30s}
+  scheduler-pool-size: ${REMINDER_SCHEDULER_POOL_SIZE:1}
+  legacy-import-enabled: ${REMINDER_LEGACY_IMPORT_ENABLED:true}
+  legacy-db-path: ${REMINDER_LEGACY_DB_PATH:./reminder.db}
+  batch-size: ${REMINDER_BATCH_SIZE:50}
 
 storage:
   media:
@@ -79,6 +92,8 @@ llm:
   model: ${LLM_MODEL:qwen3.5-plus}
   plain-model: ${PLAIN_CHAT_MODEL:qwen3.5-flash-2026-02-23}
   temperature: ${LLM_TEMPERATURE:0.7}
+  max-tool-iterations: ${LLM_MAX_TOOL_ITERATIONS:8}
+  agent-timeout: ${LLM_AGENT_TIMEOUT:45s}
   plain-system-prompt: |
     你是“小知姐姐”。使用简洁、自然的中文回答普通聊天、解释和写作问题。
     不要声称已经查询实时数据、调用工具、生成文件或完成外部操作。
