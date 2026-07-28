@@ -25,7 +25,7 @@ class DateToolTests {
         ToolCallback callback = callback(new DateTool(mock(DateService.class)));
         JsonNode schema = objectMapper.readTree(callback.getToolDefinition().inputSchema());
         assertThat(callback.getToolDefinition().name()).isEqualTo(DateTool.NAME);
-        assertThat(callback.getToolDefinition().description()).contains("禁止自行推算日期");
+        assertThat(callback.getToolDefinition().description()).contains("禁止自行推算时间");
         assertThat(schema.path("properties").has("expression")).isTrue();
         assertThat(schema.path("required").toString()).contains("expression");
     }

@@ -5,7 +5,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
-import com.example.ilinkbot.client.nutrition.TianapiNutritionClient;
+import com.example.ilinkbot.client.TianapiNutritionClient;
 import com.example.ilinkbot.config.NutritionProperties;
 import com.example.ilinkbot.exception.TianapiNutritionException;
 import com.example.ilinkbot.model.nutrition.FoodNutrition;

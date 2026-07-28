@@ -3,6 +3,7 @@ package com.example.ilinkbot.client.nutrition;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.example.ilinkbot.client.TianapiNutritionClient;
 import com.example.ilinkbot.config.NutritionProperties;
 import com.example.ilinkbot.exception.TianapiNutritionException;
 import com.example.ilinkbot.model.nutrition.FoodNutrition;
