@@ -1,4 +1,4 @@
-package com.example.ilinkbot.tool;
+package com.example.ilinkbot.tools;
 
 import com.example.ilinkbot.db.repository.ExerciseEnergyLedgerRepository;
 import org.junit.jupiter.api.DisplayName;

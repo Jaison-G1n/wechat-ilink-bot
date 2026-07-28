@@ -1,4 +1,4 @@
-package com.example.ilinkbot.tool;
+package com.example.ilinkbot.tools.health;
 
 import com.example.ilinkbot.model.grocery.GroceryCostResult;
 import com.example.ilinkbot.model.grocery.Ingredient;

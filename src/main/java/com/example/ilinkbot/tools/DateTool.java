@@ -1,4 +1,4 @@
-package com.example.ilinkbot.tool;
+package com.example.ilinkbot.tools;
 
 import com.example.ilinkbot.model.date.DateResult;
 import com.example.ilinkbot.service.date.DateService;

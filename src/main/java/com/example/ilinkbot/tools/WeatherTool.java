@@ -1,4 +1,4 @@
-package com.example.ilinkbot.tool;
+package com.example.ilinkbot.tools;
 
 import com.example.ilinkbot.model.weather.WeatherRequest;
 import com.example.ilinkbot.model.weather.WeatherResult;

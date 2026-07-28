@@ -1,4 +1,4 @@
-package com.example.ilinkbot.tool;
+package com.example.ilinkbot.tools.health;
 
 import com.example.ilinkbot.model.pantry.PantryResult;
 import com.example.ilinkbot.model.recipe.PantryItem;
