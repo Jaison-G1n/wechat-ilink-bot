@@ -42,7 +42,10 @@ class ApplicationContextSmokeTests {
 
     @Test
     void startsContainerWithAgentAndHealthBeans() {
-        assertThat(context.getBean(ChatClient.class)).isNotNull();
+        ChatClient plainChatClient = context.getBean("plainChatClient", ChatClient.class);
+        ChatClient agentChatClient = context.getBean("agentChatClient", ChatClient.class);
+        assertThat(context.getBean(ChatClient.class)).isSameAs(plainChatClient);
+        assertThat(agentChatClient).isNotSameAs(plainChatClient);
         assertThat(context.getBean(HealthPlanningService.class)).isNotNull();
         assertThat(context.getBean(PantryTool.class)).isNotNull();
         assertThat(context.getBean(RecipeTool.class)).isNotNull();

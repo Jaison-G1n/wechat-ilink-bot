@@ -13,6 +13,7 @@ import java.util.concurrent.TimeoutException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
@@ -39,7 +40,7 @@ public class LargeLanguageModelService implements ChatService {
             WebClient.Builder webClientBuilder,
             LargeLanguageModelProperties properties,
             VoiceReplyProperties voiceReplyProperties,
-            ChatClient chatClient
+            @Qualifier("plainChatClient") ChatClient chatClient
     ) {
         this.webClientBuilder = webClientBuilder;
         this.properties = properties;
