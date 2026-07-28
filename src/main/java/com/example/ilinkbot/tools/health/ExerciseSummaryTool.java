@@ -1,4 +1,4 @@
-package com.example.ilinkbot.tool;
+package com.example.ilinkbot.tools.health;
 
 import com.example.ilinkbot.model.exercise.ExerciseSummaryResult;
 import com.example.ilinkbot.service.exercise.ExerciseSummaryService;

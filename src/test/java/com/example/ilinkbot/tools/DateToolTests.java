@@ -1,4 +1,4 @@
-package com.example.ilinkbot.tool;
+package com.example.ilinkbot.tools;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;

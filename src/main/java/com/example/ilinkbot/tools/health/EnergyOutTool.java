@@ -1,4 +1,4 @@
-package com.example.ilinkbot.tool;
+package com.example.ilinkbot.tools.health;
 
 import com.example.ilinkbot.model.exercise.EnergyOutResult;
 import com.example.ilinkbot.model.exercise.ExerciseEnergyEstimate;

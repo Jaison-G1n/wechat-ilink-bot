@@ -1,4 +1,4 @@
-package com.example.ilinkbot.tool;
+package com.example.ilinkbot.tools;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
@@ -9,6 +9,7 @@ import com.example.ilinkbot.model.nutrition.NutritionIngredient;
 import com.example.ilinkbot.model.nutrition.NutritionRequest;
 import com.example.ilinkbot.model.nutrition.NutritionResult;
 import com.example.ilinkbot.service.nutrition.NutritionService;
+import com.example.ilinkbot.tools.health.NutritionTool;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;

@@ -35,6 +35,12 @@ public class DashScopeTextToSpeechService implements TextToSpeechService {
     @Override
     public GeneratedAudio synthesize(String text, String voiceId) {
         log.info("TTS synthesize with voice override voiceId={}", maskVoiceId(voiceId));
+        if (voiceId != null) {
+            int len = voiceId.length();
+            String first = len > 0 ? voiceId.substring(0, 1) : "";
+            String last = len > 0 ? voiceId.substring(len - 1) : "";
+            log.info("TTS raw voiceId: len={} hash={} first={} last={}", len, voiceId.hashCode(), first, last);
+        }
         return client.synthesize(text, properties, voiceId);
     }
 

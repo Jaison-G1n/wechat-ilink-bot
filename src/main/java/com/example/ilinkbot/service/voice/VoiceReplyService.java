@@ -287,11 +287,20 @@ public class VoiceReplyService {
                 return;
             }
             String preferredVoice = botUserPersistenceService.getPreferredVoice(requestContext.userId()).orElse(null);
+            if (preferredVoice != null) {
+                int len = preferredVoice.length();
+                String first = len > 0 ? preferredVoice.substring(0, 1) : "";
+                String last = len > 0 ? preferredVoice.substring(len - 1) : "";
+                log.info("VoiceReply raw preferredVoice: len={} hash={} first={} last={}", len, preferredVoice.hashCode(), first, last);
+            }
             if (preferredVoice != null && !preferredVoice.isBlank()) {
                 audio = textToSpeechService.synthesize(preparedText.text(), preferredVoice);
             } else {
                 audio = textToSpeechService.synthesize(preparedText.text());
             }
+            String effectiveVoiceId = StringUtils.hasText(preferredVoice) ? preferredVoice : ttsProperties.getModel().getVoiceId();
+            log.info("Voice generation for user={} using voiceId={}",
+                    mask(requestContext.userId()), maskVoiceId(effectiveVoiceId));
         } catch (RuntimeException e) {
             log.error("TTS generation failed userId={}", requestContext.userId(), e);
             voiceSendService.sendText(requestContext.userId(), TTS_FAILED_REPLY + "\n\n" + replyText);
@@ -499,7 +508,14 @@ public class VoiceReplyService {
 
     private String mask(String userId) {
         return userId == null ? "unknown" : Integer.toHexString(userId.hashCode());
+
     }
+        private String maskVoiceId(String voiceId){
+            if (!StringUtils.hasText(voiceId)) return "";
+            if (voiceId.length() <= 8) return "****";
+            return voiceId.substring(0, 4) + "****" + voiceId.substring(voiceId.length() - 4);
+        }
+
 
     public record SubtitleVideoRequest(String answerText, String audioStoragePath, Long messageId, Instant createdAt) {
     }

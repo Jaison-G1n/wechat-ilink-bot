@@ -53,22 +53,36 @@ public class TextToSpeechModelClient {
         }
 
         long start = System.currentTimeMillis();
+
+        String voiceId = properties.getModel().getVoiceId();
+
         try {
             HttpClient httpClient = newHttpClient(properties.getRequest().getTimeout());
+            Object body = requestBody(text, properties);
+            String jsonBody = objectMapper.writeValueAsString(body);
+
+            log.warn("FINAL HTTP BODY={}", jsonBody);
+
             HttpRequest request = HttpRequest.newBuilder()
                     .uri(URI.create(endpoint(properties)))
                     .header("Authorization", "Bearer " + properties.getApiKey())
                     .header("Content-Type", "application/json")
                     .timeout(properties.getRequest().getTimeout())
                     .POST(HttpRequest.BodyPublishers.ofString(
-                            objectMapper.writeValueAsString(requestBody(text, properties)),
+                            objectMapper.writeValueAsString(body),
                             StandardCharsets.UTF_8
                     ))
                     .build();
 
-            HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
+            HttpResponse<String> response = httpClient.send(
+                    request,
+                    HttpResponse.BodyHandlers.ofString()
+            );
+
             if (response.statusCode() < 200 || response.statusCode() >= 300) {
+
                 TtsErrorDetails errorDetails = parseErrorDetails(response.body(), properties);
+
                 log.warn(
                         "TTS call failed status={} code={} message={} requestId={} model={} voiceId={} textLength={}",
                         response.statusCode(),
@@ -76,23 +90,33 @@ public class TextToSpeechModelClient {
                         errorDetails.message(),
                         errorDetails.requestId(),
                         properties.getModel().getName(),
-                        properties.maskedVoiceId(),
+                        voiceId,
                         text.length()
                 );
-                throw new IllegalStateException(mapHttpError(response.statusCode(), errorDetails));
+
+                throw new IllegalStateException(
+                        mapHttpError(response.statusCode(), errorDetails)
+                );
             }
 
             String audioUrl = parseAudioUrl(response.body());
+
             AudioDownload audioDownload = downloadAudio(audioUrl, properties);
-            String format = detectAudioFormat(audioDownload.bytes(), audioDownload.contentType());
+
+            String format = detectAudioFormat(
+                    audioDownload.bytes(),
+                    audioDownload.contentType()
+            );
+
             log.info(
                     "TTS call succeeded model={} voiceId={} format={} size={} elapsedMs={}",
                     properties.getModel().getName(),
-                    properties.maskedVoiceId(),
+                    voiceId,
                     format,
                     audioDownload.bytes().length,
                     System.currentTimeMillis() - start
             );
+
             return new GeneratedAudio(
                     audioDownload.bytes(),
                     format,
@@ -104,12 +128,26 @@ public class TextToSpeechModelClient {
                     properties.getModel().getName(),
                     properties.maskedVoiceId()
             );
+
         } catch (IOException e) {
-            log.error("TTS network error model={} textLength={}", properties.getModel().getName(), text.length(), e);
+            log.error(
+                    "TTS network error model={} textLength={}",
+                    properties.getModel().getName(),
+                    text.length(),
+                    e
+            );
             throw new IllegalStateException(ERROR_NETWORK, e);
+
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            log.error("TTS call interrupted model={} textLength={}", properties.getModel().getName(), text.length(), e);
+
+            log.error(
+                    "TTS call interrupted model={} textLength={}",
+                    properties.getModel().getName(),
+                    text.length(),
+                    e
+            );
+
             throw new IllegalStateException(ERROR_NETWORK, e);
         }
     }
@@ -329,16 +367,22 @@ public class TextToSpeechModelClient {
         String maskedOverride = maskSecret(voiceId);
         try {
             HttpClient httpClient = newHttpClient(properties.getRequest().getTimeout());
+            ObjectNode body = requestBody(text, properties, voiceId);
             HttpRequest request = HttpRequest.newBuilder()
                     .uri(URI.create(endpoint(properties)))
                     .header("Authorization", "Bearer " + properties.getApiKey())
                     .header("Content-Type", "application/json")
                     .timeout(properties.getRequest().getTimeout())
                     .POST(HttpRequest.BodyPublishers.ofString(
-                            objectMapper.writeValueAsString(requestBody(text, properties, voiceId)),
+                            objectMapper.writeValueAsString(body),
                             StandardCharsets.UTF_8
                     ))
                     .build();
+
+            log.warn(
+                    "REAL TTS REQUEST BODY={}",
+                    body.toString()
+            );
 
             HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
             if (response.statusCode() < 200 || response.statusCode() >= 300) {
