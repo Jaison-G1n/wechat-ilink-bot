@@ -1,4 +1,4 @@
-package com.example.ilinkbot.client.weather;
+package com.example.ilinkbot.client;
 
 import com.example.ilinkbot.config.WeatherProperties;
 import com.example.ilinkbot.model.weather.WeatherResult;

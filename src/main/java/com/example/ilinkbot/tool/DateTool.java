@@ -9,20 +9,20 @@ import org.springframework.ai.tool.annotation.ToolParam;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
-/** 暴露给大模型的日期查询与计算工具。 */
 @Slf4j
 @Component
 @RequiredArgsConstructor
 public class DateTool {
-
     public static final String NAME = "resolve_date";
     private final DateService dateService;
 
-    /** 解析用户指定的相对日期、星期表达式或绝对日期。 */
-    @Tool(name = NAME, description = "查询或计算可靠日期。用户询问今天、明天、后天、昨天、前天、"
-            + "本周或上下周某天、某个具体日期是星期几时必须调用本工具，禁止自行推算日期。")
+    /**
+     * 解析用户指定的相对日期、时分偏移、星期表达式或绝对日期。
+     * 支持：今天、明天、3分钟后、1小时后、本周周五、下周一、2026-07-25、2026年7月25日
+     */
+    @Tool(name = NAME, description = "查询或计算完整日期时间。用户询问今天、明天、X分钟后、X小时后、本周/下周某天、指定年月日时必须调用，禁止自行推算时间。")
     public DateResult resolveDate(
-            @ToolParam(description = "只填写日期表达式，例如今天、明天、周五、下周一、2026-07-25或2026年7月25日")
+            @ToolParam(description = "时间表达式，示例：今天、5分钟后、2小时后、下周一、2026-07-25")
             String expression) {
         DateResult result;
         try {
