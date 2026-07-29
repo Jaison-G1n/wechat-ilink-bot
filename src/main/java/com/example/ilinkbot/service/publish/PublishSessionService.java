@@ -36,8 +36,13 @@ public class PublishSessionService {
     public PublishSessionCreatedResponse create(String ilinkUserId, PublishDraftSnapshot draft) {
         requireUserId(ilinkUserId); validateDraft(draft);
         BotUserRecord user = botUserPersistenceService.findOrCreate(ilinkUserId.trim());
+        OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
+        // Tokens are stored only as hashes, so an existing token cannot be returned safely.
+        // Retire a previous unfinished attempt before issuing a new one for the same draft version.
+        repository.closeOpenByUserAndDraftVersion(user.id(), draft.draftId(), draft.draftVersion(), now);
+
         String token = tokenService.createToken();
-        OffsetDateTime expiresAt = OffsetDateTime.now(ZoneOffset.UTC).plus(SESSION_TTL);
+        OffsetDateTime expiresAt = now.plus(SESSION_TTL);
         repository.insert(new PublishSessionRecord(UUID.randomUUID().toString(), user.id(), draft.draftId(),
                 draft.draftVersion(), draft.title().trim(), draft.content().trim(), writeList(draft.topics()),
                 writeList(draft.mediaUrls()), tokenService.hash(token), PublishSessionStatus.CREATED, expiresAt,
