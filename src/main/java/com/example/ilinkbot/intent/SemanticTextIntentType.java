@@ -11,6 +11,7 @@ public enum SemanticTextIntentType {
     ACTIVITY_RECORD,
     HEALTH_PLANNING,
     DINNER_PLANNING,
+    WORKOUT_PLANNING,
     AGENT,
     RECIPE,
     UNKNOWN

@@ -4,10 +4,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.example.ilinkbot.IlinkBotApplication;
 import com.example.ilinkbot.service.health.HealthPlanningService;
-import com.example.ilinkbot.tool.PantryTool;
-import com.example.ilinkbot.tool.RecipeTool;
-import com.example.ilinkbot.tool.WorkoutPlanTool;
-import com.example.ilinkbot.tool.WeatherTool;
+import com.example.ilinkbot.tools.health.PantryTool;
+import com.example.ilinkbot.tools.health.RecipeTool;
+import com.example.ilinkbot.tools.health.WorkoutPlanTool;
+import com.example.ilinkbot.tools.WeatherTool;
 import com.example.ilinkbot.handler.ImageMessageHandler;
 import com.example.ilinkbot.service.recipe.RecipeChatService;
 import com.example.ilinkbot.service.video.SubtitleVideoService;

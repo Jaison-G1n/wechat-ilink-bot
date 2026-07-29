@@ -334,3 +334,90 @@ image-generation:
       - "/draw "
 
 
+voice-preference:
+  llm:
+    api-key: ${DASHSCOPE_API_KEY:}
+    base-url: ${DASHSCOPE_BASE_URL:https://dashscope.aliyuncs.com/compatible-mode/v1}
+    model: qwen-turbo
+    temperature: 0.0
+    timeout: 5s
+    max-tokens: 150
+  catalog:
+    voices:
+      - voice-id: "Cherry"
+        name: "芊悦"
+        description: "阳光积极、亲切自然小姐姐"
+        scenarios: "日常聊天、陪伴、轻松交流"
+        tags: [ 阳光, 积极, 亲切, 自然, 女性 ]
+
+      - voice-id: "Serena"
+        name: "苏瑶"
+        description: "温柔小姐姐"
+        scenarios: "情感陪伴、睡前聊天"
+        tags: [ 温柔, 女性, 陪伴 ]
+
+      - voice-id: "Ethan"
+        name: "晨煦"
+        description: "标准普通话，带北方口音，阳光温暖"
+        scenarios: "知识讲解、日常交流"
+        tags: [ 男性, 阳光, 温暖, 普通话 ]
+
+      - voice-id: "Chelsie"
+        name: "千雪"
+        description: "二次元虚拟女友风格"
+        scenarios: "角色陪伴、娱乐聊天"
+        tags: [ 二次元, 可爱, 女性 ]
+
+      - voice-id: "Momo"
+        name: "茉兔"
+        description: "撒娇搞怪，活泼有趣"
+        scenarios: "娱乐聊天、轻松互动"
+        tags: [ 可爱, 活泼, 搞怪 ]
+
+      - voice-id: "Vivian"
+        name: "十三"
+        description: "拽拽的、可爱的小暴躁"
+        scenarios: "个性聊天"
+        tags: [ 可爱, 个性 ]
+
+      - voice-id: "Moon"
+        name: "月白"
+        description: "率性帅气"
+        scenarios: "男性陪伴、聊天"
+        tags: [ 男性, 帅气 ]
+
+      - voice-id: "Maia"
+        name: "四月"
+        description: "知性与温柔的碰撞"
+        scenarios: "阅读、陪伴"
+        tags: [ 知性, 温柔 ]
+
+      - voice-id: "Kai"
+        name: "凯"
+        description: "舒适自然的男性声音"
+        scenarios: "日常交流"
+        tags: [ 男性, 自然 ]
+
+      - voice-id: "Nofish"
+        name: "不吃鱼"
+        description: "不会翘舌音的设计师"
+        scenarios: "轻松聊天"
+        tags: [ 男性, 特别 ]
+
+      - voice-id: "Bella"
+        name: "萌宝"
+        description: "小萝莉风格"
+        scenarios: "娱乐互动"
+        tags: [ 萝莉, 可爱 ]
+
+      - voice-id: "Eldric Sage"
+        name: "沧明子"
+        description: "沉稳睿智的老者"
+        scenarios: "知识讲解"
+        tags: [ 沉稳, 老者, 智慧 ]
+
+      - voice-id: "Mia"
+        name: "乖小妹"
+        description: "温顺乖巧"
+        scenarios: "陪伴聊天"
+        tags: [ 温柔, 可爱 ]
