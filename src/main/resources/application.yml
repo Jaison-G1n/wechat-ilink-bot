@@ -31,17 +31,6 @@ spring:
 server:
   port: 8088
 
-reminder:
-  enabled: ${REMINDER_ENABLED:true}
-  scan-interval: ${REMINDER_SCAN_INTERVAL:60s}
-  scan-initial-delay: ${REMINDER_SCAN_INITIAL_DELAY:10s}
-  processing-timeout: ${REMINDER_PROCESSING_TIMEOUT:5m}
-  shutdown-timeout: ${REMINDER_SHUTDOWN_TIMEOUT:30s}
-  scheduler-pool-size: ${REMINDER_SCHEDULER_POOL_SIZE:1}
-  legacy-import-enabled: ${REMINDER_LEGACY_IMPORT_ENABLED:true}
-  legacy-db-path: ${REMINDER_LEGACY_DB_PATH:./reminder.db}
-  batch-size: ${REMINDER_BATCH_SIZE:50}
-
 storage:
   media:
     root-directory: ${MEDIA_STORAGE_ROOT:./data/media}
@@ -164,20 +153,6 @@ llm:
 
     直接输出最终回复，不展示内部推理过程。
   timeout: ${LLM_TIMEOUT:30s}
-
-qweather:
-  api-host: ${QWEATHER_API_HOST:}
-  api-key: ${QWEATHER_API_KEY:}
-  timeout: ${QWEATHER_TIMEOUT:10s}
-
-nutrition:
-  tianapi:
-    api-key: ${TIANAPI_NUTRITION_KEY:}
-    base-url: ${TIANAPI_NUTRITION_BASE_URL:https://apis.tianapi.com}
-    timeout: ${TIANAPI_NUTRITION_TIMEOUT:10s}
-
-follow-up:
-  context-ttl: ${FOLLOW_UP_CONTEXT_TTL:10m}
 
 intent:
   model:
