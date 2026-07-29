@@ -43,6 +43,9 @@ class HealthDatabaseMigrationTests {
             assertThat(scalar(statement, "SELECT count(*) FROM recipe_template")).isEqualTo("13");
             assertThat(scalar(statement, "SELECT count(*) FROM recipe_template_ingredient")).isEqualTo("49");
             assertThat(indexNames(statement, "recipe_template")).contains("idx_recipe_template_selection");
+            assertThat(columns(statement, "publish_session")).contains(
+                    "draft_id", "token_hash", "status", "expires_at", "post_url");
+            assertThat(indexNames(statement, "publish_session")).contains("idx_publish_session_expiry");
             assertThat(rows(statement, "PRAGMA foreign_key_check")).isEmpty();
         }
     }

@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>健康博主发布助手</title>
+  <style>
+    body { font: 14px sans-serif; margin: 16px; color: #1f2937; }
+    input, textarea, button { box-sizing: border-box; width: 100%; margin: 6px 0; padding: 8px; }
+    textarea { height: 110px; }
+    button { cursor: pointer; }
+    button:disabled { cursor: not-allowed; opacity: .55; }
+    #mediaSection { margin: 14px 0; border-top: 1px solid #d1d5db; padding-top: 10px; }
+    #mediaList { margin: 6px 0 10px; padding-left: 20px; }
+    #mediaList li { margin: 6px 0; word-break: break-all; }
+    #mediaList a { color: #2563eb; }
+    .hint { color: #6b7280; font-size: 12px; }
+  </style>
+</head>
+<body>
+  <h3>发布草稿</h3>
+  <input id="baseUrl" value="http://localhost:8088" placeholder="后端地址">
+  <input id="userId" placeholder="可信用户标识">
+  <input id="token" placeholder="发布会话 Token">
+  <button id="load">读取并填充</button>
+  <textarea id="preview" readonly placeholder="草稿预览"></textarea>
+  <button id="copy">复制文案</button>
+
+  <section id="mediaSection" hidden>
+    <strong>素材与上传顺序</strong>
+    <p class="hint">请按 01、02、03 的顺序在小红书手动多选上传，第一张为封面候选。</p>
+    <ol id="mediaList"></ol>
+    <button id="downloadAll">一键下载全部素材</button>
+  </section>
+
+  <input id="postUrl" placeholder="用户发布后的帖子链接">
+  <button id="confirm">确认已发布</button>
+  <p id="status"></p>
+  <script type="module" src="index.js"></script>
+</body>
+</html>
