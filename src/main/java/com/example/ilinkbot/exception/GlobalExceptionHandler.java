@@ -51,6 +51,6 @@ public class GlobalExceptionHandler {
     @ResponseStatus(HttpStatus.INTERNAL_SERVER_ERROR)
     public ResultDTO<Void> handleUnexpected(Exception e) {
         log.error("Unexpected error", e);
-        return ResultDTO.failure("internal server error");
+        return ResultDTO.failure(e.getMessage());
     }
 }
