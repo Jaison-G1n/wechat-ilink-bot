@@ -1,6 +1,7 @@
 import { PublishSessionApi } from "../api/publish-session-api.js";
 
 let currentDraft = null;
+let sessionFailed = false;
 
 const value = (id) => document.getElementById(id).value.trim();
 const status = (text) => { document.getElementById("status").textContent = text; };
@@ -11,13 +12,25 @@ document.getElementById("load").onclick = async () => {
     const token = value("token");
     currentDraft = await api().getDraft(token);
     await api().markStarted(token);
+    sessionFailed = false;
+    document.getElementById("confirm").disabled = false;
     document.getElementById("preview").value = `${currentDraft.title}\n\n${currentDraft.content}\n\n${currentDraft.topics.map((topic) => `#${topic}`).join(" ")}`;
     renderMedia(currentDraft);
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
     const result = await chrome.tabs.sendMessage(tab.id, { type: "FILL_DRAFT", draft: currentDraft });
-    status(result.success ? "已填充标题和正文，请检查素材后手动发布。" : "页面未适配，可复制文案并下载素材。");
+    if (result?.success) {
+      status(result.topicMode === "CONTENT_FALLBACK"
+        ? "已填充标题、正文和话题，请检查素材后手动发布。"
+        : "已填充标题、正文和话题，请检查素材后手动发布。");
+    } else {
+      await reportFailure(result?.reason || "PAGE_ADAPTER_NOT_FOUND", result?.message || "未找到小红书发布页填写控件");
+      status("页面未适配，已回传失败。可复制文案并下载素材作为人工兜底。");
+    }
   } catch (error) {
-    status(`读取失败：${error.message}`);
+    if (currentDraft && !sessionFailed) {
+      await reportFailure("PAGE_ADAPTER_UNREACHABLE", error.message);
+    }
+    status(`读取或填充失败：${error.message}`);
   }
 };
 
@@ -53,6 +66,7 @@ document.getElementById("downloadAll").onclick = async () => {
 };
 
 document.getElementById("confirm").onclick = async () => {
+  if (sessionFailed) { status("该发布会话已标记失败，请重新创建发布会话。 "); return; }
   try {
     await api().confirm(value("token"), value("postUrl"));
     status("发布结果已回传。");
@@ -60,6 +74,23 @@ document.getElementById("confirm").onclick = async () => {
     status(`回传失败：${error.message}`);
   }
 };
+
+document.getElementById("reportFailure").onclick = async () => {
+  const message = value("failureMessage") || "用户报告发布页面不适配或发布失败";
+  try {
+    await reportFailure("USER_REPORTED_FAILURE", message);
+    status("失败原因已回传，请重新创建发布会话后再试。");
+  } catch (error) {
+    status(`失败回传失败：${error.message}`);
+  }
+};
+
+async function reportFailure(code, message) {
+  if (!value("token")) throw new Error("请先填写发布会话 Token");
+  await api().fail(value("token"), code, message);
+  sessionFailed = true;
+  document.getElementById("confirm").disabled = true;
+}
 
 function renderMedia(draft) {
   const section = document.getElementById("mediaSection");

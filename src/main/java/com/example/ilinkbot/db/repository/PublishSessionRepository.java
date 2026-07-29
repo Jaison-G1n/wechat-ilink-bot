@@ -52,6 +52,22 @@ public class PublishSessionRepository {
         return rows.stream().findFirst();
     }
 
+    /** Closes a previous attempt before a fresh opaque token is issued for the same draft version. */
+    public int closeOpenByUserAndDraftVersion(long userId, String draftId, int draftVersion, OffsetDateTime now) {
+        return jdbcTemplate.update("""
+                UPDATE publish_session
+                SET status = 'EXPIRED', updated_at = :now
+                WHERE user_id = :userId
+                  AND draft_id = :draftId
+                  AND draft_version = :draftVersion
+                  AND status IN ('CREATED', 'FILLING', 'WAITING_USER_PUBLISH')
+                """, Map.of(
+                "userId", userId,
+                "draftId", draftId,
+                "draftVersion", draftVersion,
+                "now", now.toString()));
+    }
+
     public boolean markStarted(String id, OffsetDateTime now) {
         return jdbcTemplate.update("""
                 UPDATE publish_session
