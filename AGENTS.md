@@ -20,21 +20,22 @@ No separate lint/typecheck step — `test` is the sole gating command.
 
 ```
 com.example.ilinkbot
-├── IlinkBotApplication.java     # @SpringBootApplication entry point
+├── IlinkBotApplication.java     # @SpringBootApplication + @ConfigurationPropertiesScan
 ├── bot/WechatBotService.java    # iLink SDK bridge
-├── config/                      # 24 config classes (SpringAiChatConfig, *Properties, ...)
+├── config/                      # 24 config classes
 ├── router/TextMessageRouter.java# Primary text routing (intent → handler)
-├── tools/                       # 13 @Tool beans
+├── tools/                       # 13 tool classes, 19 @Tool methods
 │   ├── WeatherTool.java, DateTool.java
-│   └── health/                  # 11 tools (ReminderTool, PantryTool, RecipeTool, ...)
+│   └── health/                  # 11 tool classes
 ├── intent/                      # Intent detectors (semantic text, voice, audio, image)
-├── handler/                     # Message handlers (voice reply, image gen, file gen, ...)
-├── service/                     # 20 sub-packages (chat, recipe, health, weather, ...)
-├── model/                       # 16 sub-packages (DTOs/records)
-├── client/                      # External API clients (QWeather, Tianapi)
-├── db/                          # Persistence services
-├── scheduler/                   # Reminder push scheduler
-├── storage/                     # Media storage
+├── handler/                     # Message handlers (voice, image, file)
+├── service/                     # chat, recipe, health, weather, content, publish, workflow, ...
+├── controller/                  # REST: ContentController, BloggerWorkflowController, PublishSessionController
+├── model/                       # DTOs/records
+├── client/                      # External API clients (QWeather, Tianapi, vision, audio, TTS, image gen)
+├── db/                          # Persistence services, JPA repositories
+├── scheduler/                   # ReminderPushScheduler
+├── storage/                     # LocalMediaStorageService
 └── exception/, interaction/
 ```
 
@@ -43,12 +44,12 @@ com.example.ilinkbot
 ### Message routing priority (`TextMessageRouter.route`)
 1. Voice switch command
 2. Follow-up context reply
-3. Pending voice question
-4. Voice reply intent
+3. Pending voice question (2 min TTL, cancellable)
+4. Voice reply intent (read last reply, read text, answer current)
 5. Audio pending analysis
 6. File generation command
 7. Image generation command
-8. Health planning context
+8. Health planning context (multi-turn field collection)
 9. Dinner/recipe context
 10. Single-tool request (pantry update, daily intake, nutrition calc, etc.)
 11. Query/view profile
@@ -61,59 +62,62 @@ com.example.ilinkbot
 `TextMessageRouter` → `AgentChatService` → Spring AI `ChatClient` (agentChatClient) → model + @Tool methods
 
 ### Two `ChatClient` beans
-- `plainChatClient` (@Primary) — no tools, uses `plain-system-prompt`, model from `llm.plain-model`
-- `agentChatClient` — 13 tools registered, uses `system-prompt`, model from `llm.model`
+- `plainChatClient` (@Primary) — no tools, `plain-system-prompt`, model from `llm.plain-model`
+- `agentChatClient` — 13 tool classes registered, `system-prompt`, model from `llm.model`
+- `AgentLoopGuard` (`ToolExecutionEligibilityChecker`) limits tool iterations to `llm.max-tool-iterations` (default 8)
 
 ## Tool conventions (enforced by `ToolRegistrationContractTests`)
 
 - **Only `@Tool` annotation** — no hand-written `definitions()`, `supports()`, or `execute(String)`
-- **No `userId` in tool input schemas** — passed via `ToolContext`
+- **No `userId` in tool input schemas** — passed via `ToolContext`; resolved from trusted iLink identity by `BotUserResolver`
 - **Tools don't** call chat models, send WeChat messages, or inject other tools
 - **Central registration only** in `SpringAiChatConfig.agentChatClient(...)` parameter list
-- **Query tools auto-run; write tools** (create_reminder, update_pantry, record_activity) need user confirmation first
-- All results use `success`/`errorCode`/`errorMessage` structure
+- **Query tools auto-run; write tools** (create_reminder, update_pantry, record_activity) need user confirmation first (checked by `AgentLoopGuard`)
+- All results use `success`/`errorCode`/`errorMessage` structure; Nutrition additionally returns `calculationComplete`/`knownCaloriesSubtotal`/`NUTRITION_UNAVAILABLE`
 - Voice/text model uses separate HTTP-based `LargeLanguageModelService` — not interchangeable with agent
+- 13 tool classes, 19 @Tool methods total (ReminderTool: 3, PantryTool: 2, HealthProfileTool: 2, EnergyOutTool: 2, GroceryTool: 2; others: 1 each)
 
 ## Testing patterns
 
 - **Temporary SQLite DB** — `@DynamicPropertySource` overrides `spring.datasource.url` to a temp file
 - **No real external calls** — mock services, fixed results (no model, weather, nutrition, WeChat)
-- **Context smoke test** — `ApplicationContextSmokeTests.startsContainerWithAgentAndHealthBeans` verifies boot
-- **Tool contract tests** — `ToolRegistrationContractTests` validates names, descriptions, no userId fields, full central registration
-- **DB migration tests** — `HealthDatabaseMigrationTests` runs Flyway from empty DB and from V8 copy
+- **Context smoke test** — `ApplicationContextSmokeTests` verifies all key beans including `BloggerPublishingWorkflowService`
+- **Tool contract tests** — `ToolRegistrationContractTests` validates names (≥15 unique), descriptions, no userId fields, full central registration
+- **DB migration tests** — `HealthDatabaseMigrationTests` runs Flyway from empty DB and from V8 copy; checks tables, indexes, FK constraints
 - **Tool delegation tests** — `HealthToolDelegationTests` uses `MethodToolCallbackProvider` for real `ToolCallback` invocation with `ToolContext`
 - **Key test groups**: `HealthPlanningServiceTests`, `EnergyInServiceTests`, `NutritionServiceTests`, `EnergyOutServiceTests`, `WorkoutPlanServiceTests`, `PantryServiceTests`, `HealthIntentRoutingTests`
 
 ## DB & Flyway
 
-- 15 migrations (V1–V15) in `src/main/resources/db/migration/`
+- 18 migrations (V1–V18) in `src/main/resources/db/migration/`
+  - V1–V15: core schema (users, health profile, pantry, recipes, exercises, reminders)
+  - V16–V18: content/blogger module (weekly_plan, daily_content_plan, publish_draft, publish_media, publish_session)
 - SQLite with Hikari `connection-init-sql: PRAGMA foreign_keys=ON`
-- Unique constraints, foreign keys with CASCADE on user delete
+- Unique constraints + FK with CASCADE on user delete; tested via `PRAGMA foreign_key_check`
 
 ## Config loading
 
 - `application.yml` imports `optional:file:.env[.properties]`
-- 100+ env vars (see `.env.example`) — API keys for DashScope, QWeather, Tianapi, local paths for ffmpeg/ffprobe/fonts
+- ~95 env vars (see `.env.example`) — API keys for DashScope, QWeather, Tianapi, local paths for ffmpeg/ffprobe/fonts, TTS model/voice, video settings
 
 ## Important gotchas
 
-- When adding a new tool: create @Tool class + Service + DTOs + tests, then add parameter to `SpringAiChatConfig.agentChatClient(...)`. Do not create a second chat orchestration class or pre-register tools.
-- Tool classes live in `com.example.ilinkbot.tools` (top-level tools) and `com.example.ilinkbot.tools.health` (health tools). The import in `SpringAiChatConfig` uses `com.example.ilinkbot.tool.*` (without 's') which is a known mismatch — add the file in `tools/` and update the import accordingly.
+- When adding a new tool: create `@Tool` class + Service + DTOs + tests, then add parameter to `SpringAiChatConfig.agentChatClient(...)`. Do not create a second chat orchestration class or pre-register tools.
+- Tool classes live in `com.example.ilinkbot.tools` or `com.example.ilinkbot.tools.health`. The import in `SpringAiChatConfig` uses `com.example.ilinkbot.tools.*` — match this exactly.
 - Run `.\mvnw.cmd clean test` before opening a PR. Tests use temp databases and no network.
 - Health formula details, unit rules, and migration history are documented in `docs/health-tools-integration.md`.
 - Spring AI agent architecture is documented in `docs/spring-ai-agent-architecture.md`.
+- Content/blogger module design contract is in `content_contract.md` (services: `WeeklyPlanningService`, `DailyContentService`, `PublishDraftService`, `ContentValidationService`; controllers: `ContentController`, `BloggerWorkflowController`, `PublishSessionController`).
 
+## Required coding conventions (new features)
 
-
-
-
-1. 严格遵循项目现有Spring分层架构：Controller→Service→Repository→Model，禁止跨层调用
-2. 不修改项目公共文件：application.yml、pom、SpringAiChatConfig、Router、现有健康相关Service
-3. 所有新增配置使用@ConfigurationProperties，不直接修改全局yml
-4. 代码必须幂等：新增生成逻辑携带唯一业务标识，重复调用不重复入库
-5. 营养、热量、训练强度必须增加代码校验逻辑，不能依赖大模型输出
-6. 数据库使用Flyway迁移脚本，不手动建表；Repository使用Spring Data JPA
-7. 所有对外接口返回统一ResultDTO，状态码复用项目现有枚举
-8. 必须生成配套单元测试，覆盖正常流程、参数异常、重复生成、校验失败场景
-9. 禁止模型直接控制发布流程，仅输出结构化JSON内容，Java做模板组装
-10. 不调用成员C、D模块代码，仅提供标准接口供外部调用
+1. **Strict layering**: Controller → Service → Repository → Model; no cross-layer calls.
+2. **Don't modify shared files**: `application.yml`, `pom.xml`, `SpringAiChatConfig`, `TextMessageRouter`, existing health services.
+3. **New config**: Use `@ConfigurationProperties` classes; do not modify global yml.
+4. **Idempotency**: All generation logic carries a unique business key (`unique_key` in schema); duplicate calls don't duplicate rows.
+5. **Code-level validation**: Nutrition, calories, workout intensity must be validated in Java code — do not rely on model output.
+6. **DB changes**: Flyway migration scripts only; no manual DDL. Repositories use Spring Data JPA.
+7. **API responses**: Unified `ResultDTO` with existing error code enums.
+8. **Tests required**: Unit tests covering normal flow, invalid params, duplicate generation, validation failures.
+9. **Model → structured JSON only**: Model outputs structured JSON; Java handles template assembly. Model never controls publishing directly.
+10. **Module isolation**: Only expose standard interfaces for external consumers; don't call other module code.

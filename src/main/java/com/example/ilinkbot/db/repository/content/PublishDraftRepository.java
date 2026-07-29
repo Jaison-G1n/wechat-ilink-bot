@@ -39,6 +39,12 @@ public class PublishDraftRepository {
                 Map.of("id", id), this::mapRow).stream().findFirst();
     }
 
+    // 修复点：新增 userId+id 联合查询方法，防止越权访问
+    public Optional<PublishDraftRecord> findByIdAndUserId(long id, long userId) {
+        return jdbc.query("SELECT * FROM publish_draft WHERE id=:id AND user_id=:userId",
+                Map.of("id", id, "userId", userId), this::mapRow).stream().findFirst();
+    }
+
     public Optional<PublishDraftRecord> findByUniqueKey(long userId, String uniqueKey) {
         return jdbc.query("""
                 SELECT * FROM publish_draft WHERE user_id=:userId AND unique_key=:uniqueKey

@@ -44,6 +44,10 @@ public class ContentValidationService {
         checkTags(plan.topicTagsJson(), items);
         checkNutrition(plan.nutritionDataJson(), items);
         checkRiskWarnings(plan.riskWarnings(), items);
+        // 修复点：新增字段校验
+        checkDishSteps(plan.dishStepsJson(), items);
+        checkWorkoutContent(plan.workoutContent(), items);
+        checkVoiceScript(plan.voiceScript(), items);
         return items;
     }
 
@@ -134,6 +138,27 @@ public class ContentValidationService {
     private void checkNutrition(String nutritionJson, List<ValidationItem> items) {
         if (!StringUtils.hasText(nutritionJson) || "{}".equals(nutritionJson)) {
             items.add(new ValidationItem("NUTRITION_MISSING", "nutrition data is missing", true));
+        }
+    }
+
+    // 修复点：校验菜品步骤
+    private void checkDishSteps(String dishStepsJson, List<ValidationItem> items) {
+        if (!StringUtils.hasText(dishStepsJson) || "[]".equals(dishStepsJson)) {
+            items.add(new ValidationItem("DISH_STEPS_MISSING", "dish steps are empty", false));
+        }
+    }
+
+    // 修复点：校验训练内容
+    private void checkWorkoutContent(String workoutContent, List<ValidationItem> items) {
+        if (!StringUtils.hasText(workoutContent)) {
+            items.add(new ValidationItem("WORKOUT_CONTENT_MISSING", "workout content is empty", true));
+        }
+    }
+
+    // 修复点：校验配音稿
+    private void checkVoiceScript(String voiceScript, List<ValidationItem> items) {
+        if (!StringUtils.hasText(voiceScript)) {
+            items.add(new ValidationItem("VOICE_SCRIPT_MISSING", "voice script is empty", true));
         }
     }
 

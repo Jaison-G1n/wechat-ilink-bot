@@ -77,7 +77,8 @@ class WeeklyPlanningServiceTests {
         when(weeklyPlanRepository.findByUniqueKey(1L, "key1")).thenReturn(Optional.empty());
         var healthResult = com.example.ilinkbot.model.health.HealthPlanningResult.failure(
                 "HEALTH_PROFILE_REQUIRED", "profile missing", List.of("profile"), List.of());
-        when(healthPlanningService.plan(eq("1"), any())).thenReturn(healthResult);
+        // 修复点：传原始 iLinkUserId 直传
+        when(healthPlanningService.plan(eq("u1"), any())).thenReturn(healthResult);
 
         WeeklyPlanResult result = service.generateWeeklyPlan(new GeneratePlanRequest("u1",
                 "2026-07-27", 2, 40, null, null, null, null, null, null, "key1"));

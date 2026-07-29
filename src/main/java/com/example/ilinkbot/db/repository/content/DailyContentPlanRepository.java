@@ -47,6 +47,15 @@ public class DailyContentPlanRepository {
                 Map.of("id", id), this::mapRow).stream().findFirst();
     }
 
+    // 修复点：新增通过 weekly_plan JOIN 校验 userId 归属的查询
+    public Optional<DailyContentPlanRecord> findByIdAndUserId(long id, long userId) {
+        return jdbc.query("""
+                SELECT d.* FROM daily_content_plan d
+                JOIN weekly_plan w ON d.weekly_plan_id = w.id
+                WHERE d.id=:id AND w.user_id=:userId
+                """, Map.of("id", id, "userId", userId), this::mapRow).stream().findFirst();
+    }
+
     public int updateContent(long id, String contentTitle, String contentBody, String topicTagsJson,
             String coverCopy, String imagePromptJson, String imageUrlsJson, String dishStepsJson,
             String nutritionDataJson, String workoutContent, String videoScript, String voiceScript,

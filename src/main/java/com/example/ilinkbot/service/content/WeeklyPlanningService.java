@@ -75,7 +75,8 @@ public class WeeklyPlanningService {
         String dietPlanJson = buildDietPlanJson(healthResult);
         String workoutPlanJson = buildWorkoutPlanJson(healthResult);
         List<String> topics = generateTopicList(request.planWeekStart());
-        String topicListJson = String.valueOf(java.util.List.copyOf(topics));
+        // 修复点：使用 FastJSON2 标准序列化，禁止 List.toString() 拼接
+        String topicListJson = com.alibaba.fastjson2.JSONArray.toJSONString(topics);
         String shoppingListJson = buildShoppingListJson(healthResult, request);
         String contentStrategy = buildContentStrategy(healthResult);
 
@@ -126,7 +127,8 @@ public class WeeklyPlanningService {
                 request.peopleCount(), request.availableMinutes(), request.budget(),
                 request.equipment(), request.location(), request.maxIntensity(),
                 request.dietaryRestrictions(), null, ingredients, List.of(), false, false, null);
-        return healthPlanningService.plan(userId + "", hpRequest);
+        // 修复点：传原始 iLinkUserId 直传，不传数据库 userId 转字符串
+        return healthPlanningService.plan(request.ilinkUserId(), hpRequest);
     }
 
     private String buildDietPlanJson(HealthPlanningResult result) {

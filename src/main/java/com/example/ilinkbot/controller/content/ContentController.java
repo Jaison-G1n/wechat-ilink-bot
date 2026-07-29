@@ -43,7 +43,7 @@ public class ContentController {
 
     @PostMapping("/weekly-plans/generate")
     public ResultDTO<WeeklyPlanResult> generateWeeklyPlan(
-            @RequestHeader("X-Ilink-User-Id") @NotBlank String ilinkUserId,
+            @RequestHeader("X-Bot-User-Id") @NotBlank String ilinkUserId,
             @Valid @RequestBody GeneratePlanRequestDTO request) {
         WeeklyPlanResult result = weeklyPlanningService.generateWeeklyPlan(
                 request.toServiceRequest(ilinkUserId));
@@ -55,7 +55,7 @@ public class ContentController {
 
     @GetMapping("/weekly-plans/current")
     public ResultDTO<WeeklyPlanResult> getCurrentWeekPlan(
-            @RequestHeader("X-Ilink-User-Id") @NotBlank String ilinkUserId,
+            @RequestHeader("X-Bot-User-Id") @NotBlank String ilinkUserId,
             @RequestParam @NotBlank String weekStart) {
         WeeklyPlanResult result = weeklyPlanningService.getCurrentWeekPlan(ilinkUserId, weekStart);
         if (!result.success()) {
@@ -66,7 +66,7 @@ public class ContentController {
 
     @PostMapping("/daily-contents/generate")
     public ResultDTO<DailyContentResult> generateDailyContent(
-            @RequestHeader("X-Ilink-User-Id") @NotBlank String ilinkUserId,
+            @RequestHeader("X-Bot-User-Id") @NotBlank String ilinkUserId,
             @Valid @RequestBody DailyContentRequestDTO request) {
         DailyContentResult result = dailyContentService.generateDailyContent(
                 request.toServiceRequest(ilinkUserId));
@@ -76,9 +76,33 @@ public class ContentController {
         return ResultDTO.success(result);
     }
 
+    // 修复点：新增 POST /api/daily-contents/{dailyContentPlanId}/draft 接口
+    @PostMapping("/daily-contents/{dailyContentPlanId}/draft")
+    public ResultDTO<DraftResult> createDraftFromDailyContent(
+            @RequestHeader("X-Bot-User-Id") @NotBlank String ilinkUserId,
+            @PathVariable long dailyContentPlanId) {
+        DraftResult result = dailyContentService.createDraftFromDailyContent(ilinkUserId, dailyContentPlanId);
+        if (!result.success()) {
+            return ResultDTO.failure(result.errorMessage() != null ? result.errorMessage() : "create draft failed");
+        }
+        return ResultDTO.success(result);
+    }
+
+    // 修复点：新增 POST /api/publish-drafts/{draftId}/submit 接口
+    @PostMapping("/publish-drafts/{draftId}/submit")
+    public ResultDTO<DraftResult> submitDraft(
+            @RequestHeader("X-Bot-User-Id") @NotBlank String ilinkUserId,
+            @PathVariable long draftId) {
+        DraftResult result = publishDraftService.submitDraft(ilinkUserId, draftId);
+        if (!result.success()) {
+            return ResultDTO.failure(result.errorMessage() != null ? result.errorMessage() : "submit failed");
+        }
+        return ResultDTO.success(result);
+    }
+
     @GetMapping("/publish-drafts")
     public ResultDTO<List<DraftResult>> listDrafts(
-            @RequestHeader("X-Ilink-User-Id") @NotBlank String ilinkUserId,
+            @RequestHeader("X-Bot-User-Id") @NotBlank String ilinkUserId,
             @RequestParam(required = false) String status) {
         List<DraftResult> drafts = publishDraftService.listDrafts(ilinkUserId, status);
         return ResultDTO.success(drafts);
@@ -86,9 +110,10 @@ public class ContentController {
 
     @GetMapping("/publish-drafts/{id}")
     public ResultDTO<DraftResult> getDraft(
-            @RequestHeader("X-Ilink-User-Id") @NotBlank String ilinkUserId,
+            @RequestHeader("X-Bot-User-Id") @NotBlank String ilinkUserId,
             @PathVariable long id) {
-        DraftResult result = publishDraftService.getDraft(id);
+        // 修复点：传 userId 做用户归属校验
+        DraftResult result = publishDraftService.getDraft(ilinkUserId, id);
         if (!result.success()) {
             return ResultDTO.failure(result.errorMessage() != null ? result.errorMessage() : "draft not found");
         }
@@ -97,10 +122,11 @@ public class ContentController {
 
     @PutMapping("/publish-drafts/{id}")
     public ResultDTO<DraftResult> editDraft(
-            @RequestHeader("X-Ilink-User-Id") @NotBlank String ilinkUserId,
+            @RequestHeader("X-Bot-User-Id") @NotBlank String ilinkUserId,
             @PathVariable long id,
             @Valid @RequestBody DraftEditRequest request) {
-        DraftResult result = publishDraftService.editDraft(id, request);
+        // 修复点：传 userId 做用户归属校验
+        DraftResult result = publishDraftService.editDraft(ilinkUserId, id, request);
         if (!result.success()) {
             return ResultDTO.failure(result.errorMessage() != null ? result.errorMessage() : "edit failed");
         }
@@ -109,10 +135,11 @@ public class ContentController {
 
     @PostMapping("/publish-drafts/{id}/approve")
     public ResultDTO<DraftResult> approveDraft(
-            @RequestHeader("X-Ilink-User-Id") @NotBlank String ilinkUserId,
+            @RequestHeader("X-Bot-User-Id") @NotBlank String ilinkUserId,
             @PathVariable long id,
             @Valid @RequestBody DraftApproveRequest request) {
-        DraftResult result = publishDraftService.approve(id, request);
+        // 修复点：传 userId 做用户归属校验
+        DraftResult result = publishDraftService.approve(ilinkUserId, id, request);
         if (!result.success()) {
             return ResultDTO.failure(result.errorMessage() != null ? result.errorMessage() : "approve failed");
         }
@@ -121,10 +148,11 @@ public class ContentController {
 
     @PostMapping("/publish-drafts/{id}/regenerate")
     public ResultDTO<DraftResult> regenerateDraft(
-            @RequestHeader("X-Ilink-User-Id") @NotBlank String ilinkUserId,
+            @RequestHeader("X-Bot-User-Id") @NotBlank String ilinkUserId,
             @PathVariable long id,
             @Valid @RequestBody DraftRegenerateRequest request) {
-        DraftResult result = publishDraftService.regenerateField(id, request);
+        // 修复点：传 userId 做用户归属校验，含真实 AI 重生成
+        DraftResult result = publishDraftService.regenerateField(ilinkUserId, id, request);
         if (!result.success()) {
             return ResultDTO.failure(result.errorMessage() != null ? result.errorMessage() : "regenerate failed");
         }

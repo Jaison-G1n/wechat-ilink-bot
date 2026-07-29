@@ -3,16 +3,19 @@ package com.example.ilinkbot.service.content;
 import com.example.ilinkbot.db.model.content.DailyContentPlanRecord;
 import com.example.ilinkbot.db.model.content.WeeklyPlanRecord;
 import com.example.ilinkbot.db.repository.content.DailyContentPlanRepository;
+import com.example.ilinkbot.db.repository.content.PublishDraftRepository;
 import com.example.ilinkbot.db.repository.content.WeeklyPlanRepository;
 import com.example.ilinkbot.exception.ContentException;
 import com.example.ilinkbot.model.content.dto.DailyContentResult;
+import com.example.ilinkbot.model.content.dto.DraftResult;
 import com.example.ilinkbot.model.content.dto.GenerateContentRequest;
+import com.example.ilinkbot.service.content.ContentGenerationService.AiParsedContent;
+import com.example.ilinkbot.service.content.ContentGenerationService.GenerationResult;
 import com.example.ilinkbot.service.user.BotUserResolver;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.ai.chat.client.ChatClient;
-import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -22,29 +25,11 @@ import org.springframework.util.StringUtils;
 @RequiredArgsConstructor
 public class DailyContentService {
 
-    private static final String CONTENT_PROMPT = """
-            你是一位小红书美食健身博主的内容助手。根据下面提供的周计划信息和当天日期，生成一条小红书帖子内容。
-            请严格按照以下JSON格式输出，不要包含任何额外文字或markdown标记：
-            {
-              "title": "帖子标题（15字以内，吸引人）",
-              "body": "帖子正文（200字以内，口语化、分享感）",
-              "topicTags": ["标签1", "标签2", "标签3", "标签4", "标签5"],
-              "coverCopy": "封面文案（10字以内）",
-              "imagePrompts": [
-                "第1张配图的AI绘画提示词（英文，描述画面构图、光线、风格）",
-                "第2张配图的AI绘画提示词",
-                "第3张配图的AI绘画提示词"
-              ],
-              "voiceScript": "口播配音稿（100字以内，自然口语）",
-              "riskWarnings": "内容风险提示，如涉及敏感词、夸大宣传等（无风险则填'无'）"
-            }
-            """;
-
     private final BotUserResolver userResolver;
     private final WeeklyPlanRepository weeklyPlanRepository;
     private final DailyContentPlanRepository dailyContentPlanRepository;
-    @Qualifier("plainChatClient")
-    private final ChatClient chatClient;
+    private final PublishDraftRepository publishDraftRepository;
+    private final ContentGenerationService contentGenerationService;
 
     @Transactional
     public DailyContentResult generateDailyContent(GenerateContentRequest request) {
@@ -59,6 +44,7 @@ public class DailyContentService {
         log.info("generateDailyContent userId={} weeklyPlanId={} planDate={} uniqueKey={}",
                 userId, request.weeklyPlanId(), request.planDate(), request.uniqueKey());
 
+        // 修复点：幂等检查+原子插入+并发冲突回读
         var existing = dailyContentPlanRepository.findByUniqueKey(
                 request.weeklyPlanId(), request.uniqueKey());
         if (existing.isPresent()) {
@@ -68,102 +54,95 @@ public class DailyContentService {
             return mapToResult(record, List.of());
         }
 
-        String weekStart = java.time.LocalDate.parse(request.planDate())
-                .with(java.time.DayOfWeek.MONDAY).format(java.time.format.DateTimeFormatter.ISO_LOCAL_DATE);
-        WeeklyPlanRecord weekly = weeklyPlanRepository.findCurrentByUser(userId, weekStart)
-                .orElseThrow(() -> new ContentException("WEEKLY_PLAN_NOT_FOUND",
-                        "weekly plan not found for weekStart=" + weekStart));
-
-        DailyContentPlanRecord daily = dailyContentPlanRepository.insert(
-                request.weeklyPlanId(), request.planDate(), request.uniqueKey());
-
-        AiContent aiContent = callAiContentGeneration(weekly, daily, request);
-        updateDailyPlanContent(daily.id(), aiContent);
-
-        DailyContentPlanRecord updated = dailyContentPlanRepository.findById(daily.id())
-                .orElse(daily);
-        log.info("generateDailyContent completed userId={} planId={}", userId, updated.id());
-        return mapToResult(updated, aiContent.warnings());
-    }
-
-    private AiContent callAiContentGeneration(WeeklyPlanRecord weekly, DailyContentPlanRecord daily,
-            GenerateContentRequest request) {
-        String context = buildContext(weekly, daily, request);
-        String raw;
         try {
-            raw = chatClient.prompt().user(context).call().content();
-        } catch (RuntimeException e) {
-            log.error("generateDailyContent AI call failed weeklyPlanId={}", weekly.id(), e);
-            throw new ContentException("AI_CALL_FAILED", "content generation AI call failed: " + e.getMessage());
+            // 修复点：校验 weeklyPlan 归属当前用户
+            WeeklyPlanRecord weekly = weeklyPlanRepository.findByIdAndUserId(request.weeklyPlanId(), userId)
+                    .orElseThrow(() -> new ContentException("WEEKLY_PLAN_NOT_FOUND_OR_FORBIDDEN",
+                            "weekly plan not found or access denied id=" + request.weeklyPlanId()));
+
+            DailyContentPlanRecord daily = dailyContentPlanRepository.insert(
+                    request.weeklyPlanId(), request.planDate(), request.uniqueKey());
+
+            // 修复点：使用 ContentGenerationService 生成全量字段
+            GenerationResult genResult = contentGenerationService.generateFullContent(
+                    weekly, daily, request.planDate(),
+                    request.category() != null ? request.category().getDescription() : null);
+            AiParsedContent ai = genResult.content();
+
+            // 修复点：补齐所有持久化字段，不再传空值
+            dailyContentPlanRepository.updateContent(daily.id(), ai.title(), ai.body(),
+                    com.alibaba.fastjson2.JSONArray.toJSONString(ai.topicTags()),
+                    ai.coverCopy(),
+                    com.alibaba.fastjson2.JSONArray.toJSONString(ai.imagePrompts()),
+                    "[]",
+                    com.alibaba.fastjson2.JSONArray.toJSONString(ai.dishSteps()),
+                    genResult.nutritionDataJson(),
+                    ai.workoutContent(),
+                    ai.videoScript(),
+                    ai.voiceScript(),
+                    com.alibaba.fastjson2.JSONArray.toJSONString(ai.storyboard()),
+                    ai.riskWarnings(),
+                    ai.suggestedPublishTime(),
+                    genResult.fieldsComplete() ? "GENERATED" : "DRAFT");
+
+            if (!genResult.fieldsComplete()) {
+                log.warn("generateDailyContent key fields missing userId={} planId={} missing={}",
+                        userId, daily.id(), genResult.missingFields());
+            }
+
+            DailyContentPlanRecord updated = dailyContentPlanRepository.findById(daily.id())
+                    .orElse(daily);
+            log.info("generateDailyContent completed userId={} planId={}", userId, updated.id());
+            return mapToResult(updated, ai.warnings());
+        } catch (DuplicateKeyException e) {
+            // 修复点：并发唯一键冲突时回读
+            var existingAfterConflict = dailyContentPlanRepository.findByUniqueKey(
+                    request.weeklyPlanId(), request.uniqueKey());
+            if (existingAfterConflict.isPresent()) {
+                log.info("generateDailyContent idempotent hit after conflict userId={} uniqueKey={}",
+                        userId, request.uniqueKey());
+                return mapToResult(existingAfterConflict.get(), List.of());
+            }
+            throw new ContentException("DUPLICATE_KEY_CONFLICT",
+                    "concurrent duplicate key conflict for uniqueKey=" + request.uniqueKey());
         }
-        if (!StringUtils.hasText(raw)) {
-            throw new ContentException("AI_RESPONSE_EMPTY", "AI returned empty response");
-        }
-        return parseAiResponse(raw);
     }
 
-    private String buildContext(WeeklyPlanRecord weekly, DailyContentPlanRecord daily,
-            GenerateContentRequest request) {
-        StringBuilder sb = new StringBuilder();
-        sb.append("本周饮食计划：").append(weekly.dietPlanJson()).append("\n");
-        sb.append("本周训练计划：").append(weekly.workoutPlanJson()).append("\n");
-        sb.append("本周内容策略：").append(weekly.contentStrategy()).append("\n");
-        sb.append("发布日期：").append(request.planDate()).append("\n");
-        if (request.category() != null) {
-            sb.append("内容分类：").append(request.category().getDescription()).append("\n");
+    // 修复点：日内容生成后幂等创建草稿
+    @Transactional
+    public DraftResult createDraftFromDailyContent(String ilinkUserId, long dailyContentPlanId) {
+        if (!StringUtils.hasText(ilinkUserId)) {
+            return DraftResult.failure("INVALID_REQUEST", "ilinkUserId is required");
         }
-        sb.append("\n").append(CONTENT_PROMPT);
-        return sb.toString();
-    }
+        long userId = resolveUserId(ilinkUserId);
+        log.info("createDraftFromDailyContent userId={} dailyContentPlanId={}", userId, dailyContentPlanId);
 
-    private AiContent parseAiResponse(String raw) {
-        String json = raw.trim();
-        if (json.startsWith("```")) {
-            int start = json.indexOf('\n');
-            int end = json.lastIndexOf("```");
-            json = (start > 0 && end > start) ? json.substring(start, end).trim() : json;
+        DailyContentPlanRecord daily = dailyContentPlanRepository.findByIdAndUserId(dailyContentPlanId, userId)
+                .orElseThrow(() -> new ContentException("DAILY_PLAN_NOT_FOUND_OR_FORBIDDEN",
+                        "daily content plan not found or access denied id=" + dailyContentPlanId));
+
+        String uniqueKey = "draft_from_daily_" + dailyContentPlanId + "_" + userId;
+        // 修复点：幂等创建，已存在时直接返回
+        var existing = publishDraftRepository.findByUniqueKey(userId, uniqueKey);
+        if (existing.isPresent()) {
+            log.info("createDraftFromDailyContent idempotent hit userId={} draftId={}",
+                    userId, existing.get().id());
+            return mapToDraftResult(existing.get());
         }
-        com.alibaba.fastjson2.JSONObject obj;
+
         try {
-            obj = com.alibaba.fastjson2.JSONObject.parseObject(json);
-        } catch (Exception e) {
-            log.warn("generateDailyContent AI response parse failed, raw={}", raw);
-            throw new ContentException("AI_RESPONSE_PARSE_FAILED",
-                    "failed to parse AI response as JSON: " + e.getMessage());
+            var draftRecord = publishDraftRepository.insert(userId, dailyContentPlanId,
+                    daily.contentTitle(), daily.contentBody(), daily.topicTagsJson(),
+                    daily.coverCopy(), uniqueKey);
+            log.info("createDraftFromDailyContent created draftId={} userId={}", draftRecord.id(), userId);
+            return mapToDraftResult(draftRecord);
+        } catch (DuplicateKeyException e) {
+            var existingAfterConflict = publishDraftRepository.findByUniqueKey(userId, uniqueKey);
+            if (existingAfterConflict.isPresent()) {
+                return mapToDraftResult(existingAfterConflict.get());
+            }
+            throw new ContentException("DUPLICATE_KEY_CONFLICT", "concurrent draft creation conflict");
         }
-        String title = obj.getString("title");
-        String body = obj.getString("body");
-        List<String> topicTags = obj.getJSONArray("topicTags") == null ? List.of()
-                : obj.getJSONArray("topicTags").toList(String.class);
-        String coverCopy = obj.getString("coverCopy");
-        List<String> imagePrompts = obj.getJSONArray("imagePrompts") == null ? List.of()
-                : obj.getJSONArray("imagePrompts").toList(String.class);
-        String voiceScript = obj.getString("voiceScript");
-        String riskWarnings = obj.getString("riskWarnings");
-
-        List<String> warnings = new java.util.ArrayList<>();
-        if ("无".equals(riskWarnings) || !StringUtils.hasText(riskWarnings)) {
-            riskWarnings = "";
-        } else {
-            warnings.add("内容风险：" + riskWarnings);
-        }
-        return new AiContent(
-                StringUtils.hasText(title) ? title : "",
-                StringUtils.hasText(body) ? body : "",
-                topicTags,
-                StringUtils.hasText(coverCopy) ? coverCopy : "",
-                imagePrompts,
-                StringUtils.hasText(voiceScript) ? voiceScript : "",
-                riskWarnings,
-                warnings);
-    }
-
-    private void updateDailyPlanContent(long dailyId, AiContent ai) {
-        dailyContentPlanRepository.updateContent(dailyId, ai.title(), ai.body(),
-                com.alibaba.fastjson2.JSONArray.toJSONString(ai.topicTags()),
-                ai.coverCopy(), com.alibaba.fastjson2.JSONArray.toJSONString(ai.imagePrompts()),
-                "[]", "[]", "{}", "", ai.voiceScript(), "", "[]",
-                ai.riskWarnings(), null, "GENERATED");
     }
 
     private DailyContentResult mapToResult(DailyContentPlanRecord record, List<String> warnings) {
@@ -176,6 +155,22 @@ public class DailyContentService {
                 record.workoutContent(), record.videoScript(), record.voiceScript(),
                 record.riskWarnings(), record.suggestedPublishTime(), record.status(),
                 record.createdAt().toString(), warnings);
+    }
+
+    private DraftResult mapToDraftResult(com.example.ilinkbot.db.model.content.PublishDraftRecord record) {
+        List<com.example.ilinkbot.db.model.content.PublishMediaRecord> mediaRecords =
+                List.of(); // 新创建的草稿无媒体
+        List<com.example.ilinkbot.model.content.dto.DraftResult.DraftMediaItem> mediaItems = mediaRecords.stream()
+                .map(m -> new com.example.ilinkbot.model.content.dto.DraftResult.DraftMediaItem(
+                        m.id(), m.mediaUrl(), m.imagePrompt(), m.mediaType(), m.sortOrder()))
+                .toList();
+        List<String> tags = parseJsonArray(record.topicTagsJson());
+        return DraftResult.success(record.id(), record.dailyContentPlanId(),
+                record.title(), record.body(), tags, record.coverCopy(),
+                record.status(), record.platformType(), record.riskWarnings(),
+                record.validationResult(), record.publishedUrl(),
+                record.publishedAt() != null ? record.publishedAt().toString() : null,
+                mediaItems, record.createdAt().toString(), record.updatedAt().toString());
     }
 
     private List<String> parseJsonArray(String json) {
@@ -195,9 +190,4 @@ public class DailyContentService {
                     "user resolution failed: " + e.getMessage());
         }
     }
-
-    private record AiContent(
-            String title, String body, List<String> topicTags,
-            String coverCopy, List<String> imagePrompts,
-            String voiceScript, String riskWarnings, List<String> warnings) {}
 }

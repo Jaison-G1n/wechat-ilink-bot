@@ -40,6 +40,12 @@ public class WeeklyPlanRepository {
                 """, Map.of("userId", userId, "uniqueKey", uniqueKey), this::mapRow).stream().findFirst();
     }
 
+    // 修复点：新增 userId+id 联合查询
+    public Optional<WeeklyPlanRecord> findByIdAndUserId(long id, long userId) {
+        return jdbc.query("SELECT * FROM weekly_plan WHERE id=:id AND user_id=:userId",
+                Map.of("id", id, "userId", userId), this::mapRow).stream().findFirst();
+    }
+
     public Optional<WeeklyPlanRecord> findCurrentByUser(long userId, String weekStart) {
         return jdbc.query("""
                 SELECT * FROM weekly_plan WHERE user_id=:userId AND plan_week_start=:weekStart
