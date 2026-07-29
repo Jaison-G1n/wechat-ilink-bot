@@ -3,6 +3,7 @@ package com.example.ilinkbot.config;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.example.ilinkbot.IlinkBotApplication;
+import com.example.ilinkbot.controller.workflow.BloggerWorkflowController;
 import com.example.ilinkbot.service.health.HealthPlanningService;
 import com.example.ilinkbot.tools.health.PantryTool;
 import com.example.ilinkbot.tools.health.RecipeTool;
@@ -13,6 +14,7 @@ import com.example.ilinkbot.service.recipe.RecipeChatService;
 import com.example.ilinkbot.service.video.SubtitleVideoService;
 import com.example.ilinkbot.service.voice.VoiceReplyService;
 import com.example.ilinkbot.service.reminder.ReminderDispatchService;
+import com.example.ilinkbot.service.workflow.BloggerPublishingWorkflowService;
 import com.example.ilinkbot.service.chat.AgentLoopGuard;
 import com.example.ilinkbot.scheduler.ReminderPushScheduler;
 import java.nio.file.Files;
@@ -30,6 +32,8 @@ import org.springframework.test.context.DynamicPropertySource;
         "ilink.auto-start=false",
         "spring.ai.openai.api-key=test-key",
         "spring.ai.openai.chat.api-key=test-key",
+        "vision.model.enabled=false",
+        "image-generation.model.enabled=false",
         "tts.enabled=false"
 })
 class ApplicationContextSmokeTests {
@@ -62,6 +66,8 @@ class ApplicationContextSmokeTests {
         assertThat(context.getBean(ReminderPushScheduler.class)).isNotNull();
         assertThat(context.getBean("reminderTaskScheduler")).isNotNull();
         assertThat(context.getBean(AgentLoopGuard.class)).isNotNull();
+        assertThat(context.getBean(BloggerPublishingWorkflowService.class)).isNotNull();
+        assertThat(context.getBean(BloggerWorkflowController.class)).isNotNull();
     }
 
     @Test

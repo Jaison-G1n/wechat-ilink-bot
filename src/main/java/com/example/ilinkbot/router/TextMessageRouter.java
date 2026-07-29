@@ -363,7 +363,8 @@ public class TextMessageRouter {
             case READ_LAST_REPLY -> routeSemanticReadLastReply(userId, text, contextToken, inboundMessageId);
             case IMAGE_GENERATION -> routeSemanticImageGeneration(userId, text, intent);
             case FILE_GENERATION -> routeSemanticFileGeneration(userId, text, intent);
-            case ACTIVITY_RECORD, AGENT -> TextRouteResult.handled(agentChatService.chat(userId, text, inboundMessageId));
+            case ACTIVITY_RECORD, WORKOUT_PLANNING, AGENT ->
+                    TextRouteResult.handled(agentChatService.chat(userId, text, inboundMessageId));
             case HEALTH_PLANNING -> routeHealthPlanning(userId, intent.effectiveText(text));
             case DINNER_PLANNING -> routeRecipe(userId, intent.effectiveText(text));
             case RECIPE -> routeRecipe(userId, text);

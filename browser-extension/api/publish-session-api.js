@@ -7,6 +7,6 @@ export class PublishSessionApi {
   }
   getDraft(token) { return this.request(`/api/publish-sessions/${encodeURIComponent(token)}/draft`); }
   markStarted(token) { return this.request(`/api/publish-sessions/${encodeURIComponent(token)}/started`, { method: "POST" }); }
-  confirm(token, postUrl) { return this.request(`/api/publish-sessions/${encodeURIComponent(token)}/confirmed`, { method: "POST", body: JSON.stringify({ postUrl }) }); }
-  fail(token, code, message) { return this.request(`/api/publish-sessions/${encodeURIComponent(token)}/failed`, { method: "POST", body: JSON.stringify({ code, message }) }); }
+  confirm(token, postUrl) { return this.request(`/api/blogger-workflow/publish-sessions/${encodeURIComponent(token)}/confirmed`, { method: "POST", body: JSON.stringify({ postUrl }) }); }
+  fail(token, code, message) { return this.request(`/api/blogger-workflow/publish-sessions/${encodeURIComponent(token)}/failed`, { method: "POST", body: JSON.stringify({ code, message }) }); }
 }

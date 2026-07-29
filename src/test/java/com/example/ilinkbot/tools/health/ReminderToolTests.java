@@ -1,4 +1,4 @@
-package com.example.ilinkbot.tool;
+package com.example.ilinkbot.tools.health;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -11,6 +11,7 @@ import static org.mockito.Mockito.when;
 import com.example.ilinkbot.model.date.DateResult;
 import com.example.ilinkbot.model.reminder.ReminderRequest;
 import com.example.ilinkbot.service.reminder.ReminderService;
+import com.example.ilinkbot.tools.DateTool;
 import java.time.OffsetDateTime;
 import java.util.Map;
 import org.junit.jupiter.api.Test;

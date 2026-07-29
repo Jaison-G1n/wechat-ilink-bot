@@ -22,6 +22,8 @@ import org.springframework.test.context.DynamicPropertySource;
         "ilink.auto-start=false",
         "spring.ai.openai.api-key=test-key",
         "spring.ai.openai.chat.api-key=test-key",
+        "vision.model.enabled=false",
+        "image-generation.model.enabled=false",
         "tts.enabled=false",
         "reminder.enabled=false",
         "reminder.legacy-import-enabled=false"
