@@ -4,6 +4,7 @@ import java.time.OffsetDateTime;
 
 public record ContentPerformanceReviewRecord(
     long id,
+    Long postId,
     long userId,
     String reviewPeriodStart,
     String reviewPeriodEnd,
