@@ -18,7 +18,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api")
 public class AnalyticsController {
 
-    private static final String USER_HEADER = "X-Ilink-User-Id";
+    private static final String USER_HEADER = "X-Bot-User-Id";
 
     private final AnalyticsService analyticsService;
 

@@ -6,7 +6,10 @@ import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 
 import com.example.ilinkbot.db.enums.PublishSessionStatus;
 import com.example.ilinkbot.model.content.dto.DraftResult;
@@ -16,6 +19,7 @@ import com.example.ilinkbot.model.publish.PublishSessionCreatedResponse;
 import com.example.ilinkbot.model.publish.PublishSessionDraftResponse;
 import com.example.ilinkbot.model.publish.PublishSessionStatusResponse;
 import com.example.ilinkbot.service.content.PublishDraftService;
+import com.example.ilinkbot.service.analytics.AnalyticsService;
 import com.example.ilinkbot.service.publish.PublishSessionService;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -30,8 +34,9 @@ class BloggerPublishingWorkflowServiceTests {
 
     private final PublishDraftService publishDraftService = mock();
     private final PublishSessionService publishSessionService = mock();
+    private final AnalyticsService analyticsService = mock();
     private final BloggerPublishingWorkflowService service =
-            new BloggerPublishingWorkflowService(publishDraftService, publishSessionService);
+            new BloggerPublishingWorkflowService(publishDraftService, publishSessionService, analyticsService);
 
     @Test
     void createsSessionFromOwnedApprovedDraftAndPreservesMediaOrder() {
@@ -126,7 +131,7 @@ class BloggerPublishingWorkflowServiceTests {
     }
 
     @Test
-    void confirmUpdatesSessionThenDraft() {
+    void confirmUpdatesSessionDraftAndAnalytics() {
         PublishSessionDraftResponse sessionDraft = sessionDraft("42");
         PublishSessionStatusResponse confirmed =
                 new PublishSessionStatusResponse(PublishSessionStatus.CONFIRMED);
@@ -147,6 +152,43 @@ class BloggerPublishingWorkflowServiceTests {
         order.verify(publishDraftService).listDrafts(USER_ID, "WAITING_USER_PUBLISH");
         order.verify(publishSessionService).confirm(USER_ID, "token", "https://xiaohongshu.com/post/1");
         order.verify(publishDraftService).markPublished(DRAFT_ID, "https://xiaohongshu.com/post/1");
+        verify(analyticsService).registerPublishedPost(
+                eq(USER_ID), eq(DRAFT_ID), eq("https://xiaohongshu.com/post/1"), anyString());
+    }
+
+    @Test
+    void confirmRejectsBlankOrNonHttpPostUrlBeforeChangingState() {
+        assertThatThrownBy(() -> service.confirmPublish(USER_ID, "token", " "))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("POST_URL_REQUIRED");
+        assertThatThrownBy(() -> service.confirmPublish(USER_ID, "token", "javascript:alert(1)"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("POST_URL_INVALID");
+
+        verifyNoInteractions(publishSessionService, publishDraftService, analyticsService);
+    }
+
+    @Test
+    void confirmDoesNotLeaveWorkflowCompleteWhenAnalyticsRegistrationFails() {
+        when(publishSessionService.getDraft(USER_ID, "token")).thenReturn(sessionDraft("42"));
+        when(publishDraftService.listDrafts(USER_ID, "WAITING_USER_PUBLISH"))
+                .thenReturn(List.of(draft("WAITING_USER_PUBLISH", List.of())));
+        when(publishSessionService.confirm(USER_ID, "token", "https://xiaohongshu.com/post/1"))
+                .thenReturn(new PublishSessionStatusResponse(PublishSessionStatus.CONFIRMED));
+        when(publishDraftService.markPublished(DRAFT_ID, "https://xiaohongshu.com/post/1"))
+                .thenReturn(draft("PUBLISHED", List.of()));
+        when(analyticsService.registerPublishedPost(
+                eq(USER_ID), eq(DRAFT_ID), eq("https://xiaohongshu.com/post/1"), anyString()))
+                .thenThrow(new IllegalStateException("ANALYTICS_WRITE_FAILED"));
+
+        assertThatThrownBy(() -> service.confirmPublish(
+                USER_ID, "token", "https://xiaohongshu.com/post/1"))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("ANALYTICS_WRITE_FAILED");
+        verify(publishSessionService).confirm(USER_ID, "token", "https://xiaohongshu.com/post/1");
+        verify(publishDraftService).markPublished(DRAFT_ID, "https://xiaohongshu.com/post/1");
+        verify(analyticsService).registerPublishedPost(
+                eq(USER_ID), eq(DRAFT_ID), eq("https://xiaohongshu.com/post/1"), anyString());
     }
 
     @Test

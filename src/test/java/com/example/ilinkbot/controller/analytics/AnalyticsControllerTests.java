@@ -39,7 +39,7 @@ class AnalyticsControllerTests {
         when(analyticsService.saveMetricsSnapshot(USER, POST_ID, 100, 10, 5, 3, 2, 1)).thenReturn(record);
 
         mockMvc.perform(post("/api/social-posts/{id}/metrics", POST_ID)
-                        .header("X-Ilink-User-Id", USER)
+                        .header("X-Bot-User-Id", USER)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"viewCount\":100,\"likeCount\":10,\"collectCount\":5,\"commentCount\":3,\"shareCount\":2,\"followerGrowth\":1}"))
                 .andExpect(status().isOk())
@@ -49,7 +49,7 @@ class AnalyticsControllerTests {
     @Test
     void saveMetrics_negativeRejected() throws Exception {
         mockMvc.perform(post("/api/social-posts/{id}/metrics", POST_ID)
-                        .header("X-Ilink-User-Id", USER)
+                        .header("X-Bot-User-Id", USER)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"viewCount\":-1,\"likeCount\":0,\"collectCount\":0,\"commentCount\":0,\"shareCount\":0,\"followerGrowth\":0}"))
                 .andExpect(status().isBadRequest());
@@ -61,7 +61,7 @@ class AnalyticsControllerTests {
         when(analyticsService.saveComment(USER, POST_ID, "nice food", "u1")).thenReturn(record);
 
         mockMvc.perform(post("/api/social-posts/{id}/comments", POST_ID)
-                        .header("X-Ilink-User-Id", USER)
+                        .header("X-Bot-User-Id", USER)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"content\":\"nice food\",\"commenterIdentity\":\"u1\"}"))
                 .andExpect(status().isOk())
@@ -71,7 +71,7 @@ class AnalyticsControllerTests {
     @Test
     void saveComment_emptyContentRejected() throws Exception {
         mockMvc.perform(post("/api/social-posts/{id}/comments", POST_ID)
-                        .header("X-Ilink-User-Id", USER)
+                        .header("X-Bot-User-Id", USER)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"content\":\"\",\"commenterIdentity\":\"u1\"}"))
                 .andExpect(status().isBadRequest());
@@ -84,7 +84,7 @@ class AnalyticsControllerTests {
         when(analyticsService.generateSinglePostReview(USER, POST_ID)).thenReturn(record);
 
         mockMvc.perform(post("/api/social-posts/{id}/review", POST_ID)
-                        .header("X-Ilink-User-Id", USER))
+                        .header("X-Bot-User-Id", USER))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(0));
     }
@@ -94,7 +94,7 @@ class AnalyticsControllerTests {
         when(analyticsService.getCurrentStrategy(USER)).thenThrow(new IllegalArgumentException("NO_ACTIVE_STRATEGY"));
 
         mockMvc.perform(get("/api/content-strategies/current")
-                        .header("X-Ilink-User-Id", USER))
+                        .header("X-Bot-User-Id", USER))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(1))
                 .andExpect(jsonPath("$.message").value("NO_ACTIVE_STRATEGY"));
@@ -106,9 +106,16 @@ class AnalyticsControllerTests {
                 .thenThrow(new IllegalArgumentException("STRATEGY_NOT_OWNED"));
 
         mockMvc.perform(post("/api/content-strategies/{id}/approve", STRATEGY_ID)
-                        .header("X-Ilink-User-Id", USER))
+                        .header("X-Bot-User-Id", USER))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value(1))
                 .andExpect(jsonPath("$.message").value("STRATEGY_NOT_OWNED"));
+    }
+
+    @Test
+    void legacyUserHeaderIsRejected() throws Exception {
+        mockMvc.perform(get("/api/content-strategies/current")
+                        .header("X-Ilink-User-Id", USER))
+                .andExpect(status().isBadRequest());
     }
 }

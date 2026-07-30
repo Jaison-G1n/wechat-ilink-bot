@@ -8,6 +8,7 @@ import com.example.ilinkbot.model.publish.PublishSessionCreatedResponse;
 import com.example.ilinkbot.model.publish.PublishSessionDraftResponse;
 import com.example.ilinkbot.model.publish.PublishSessionStatusResponse;
 import com.example.ilinkbot.service.content.PublishDraftService;
+import com.example.ilinkbot.service.analytics.AnalyticsService;
 import com.example.ilinkbot.service.publish.PublishSessionService;
 import java.util.Comparator;
 import java.util.List;
@@ -26,6 +27,7 @@ public class BloggerPublishingWorkflowService {
 
     private final PublishDraftService publishDraftService;
     private final PublishSessionService publishSessionService;
+    private final AnalyticsService analyticsService;
 
     @Transactional
     public PublishSessionCreatedResponse createPublishSession(String ilinkUserId, long draftId) {
@@ -57,12 +59,24 @@ public class BloggerPublishingWorkflowService {
 
     @Transactional
     public PublishSessionStatusResponse confirmPublish(String ilinkUserId, String token, String postUrl) {
+        if (!StringUtils.hasText(postUrl)) {
+            throw new IllegalArgumentException("POST_URL_REQUIRED");
+        }
+        String normalizedPostUrl = postUrl.trim();
+        if (!normalizedPostUrl.startsWith("http://") && !normalizedPostUrl.startsWith("https://")) {
+            throw new IllegalArgumentException("POST_URL_INVALID");
+        }
         PublishSessionDraftResponse sessionDraft = publishSessionService.getDraft(ilinkUserId, token);
         long draftId = parseDraftId(sessionDraft.draftId());
         requireOwnedDraft(ilinkUserId, draftId, DraftStatus.WAITING_USER_PUBLISH);
 
-        PublishSessionStatusResponse response = publishSessionService.confirm(ilinkUserId, token, postUrl);
-        requireSuccess(publishDraftService.markPublished(draftId, postUrl));
+        PublishSessionStatusResponse response = publishSessionService.confirm(ilinkUserId, token, normalizedPostUrl);
+        requireSuccess(publishDraftService.markPublished(draftId, normalizedPostUrl));
+        analyticsService.registerPublishedPost(
+                ilinkUserId,
+                draftId,
+                normalizedPostUrl,
+                java.time.OffsetDateTime.now(java.time.ZoneOffset.UTC).toString());
         log.info("Blogger publish workflow confirmed draftId={}", draftId);
         return response;
     }
