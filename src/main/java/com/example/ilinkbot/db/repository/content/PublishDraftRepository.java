@@ -82,6 +82,19 @@ public class PublishDraftRepository {
                 """, Map.of("id", id, "status", status));
     }
 
+    public int updateStatusWithPrior(long id, String status, String priorStatus) {
+        return jdbc.update("""
+                UPDATE publish_draft SET status=:status, updated_at=CURRENT_TIMESTAMP
+                WHERE id=:id AND status=:priorStatus
+                """, Map.of("id", id, "status", status, "priorStatus", priorStatus));
+    }
+
+    public int updateRiskWarnings(long id, String riskWarnings) {
+        return jdbc.update("""
+                UPDATE publish_draft SET risk_warnings=:riskWarnings, updated_at=CURRENT_TIMESTAMP WHERE id=:id
+                """, Map.of("id", id, "riskWarnings", riskWarnings));
+    }
+
     public int updatePublished(long id, String status, String publishedUrl, String publishedAt) {
         return jdbc.update("""
                 UPDATE publish_draft SET status=:status, published_url=:publishedUrl,

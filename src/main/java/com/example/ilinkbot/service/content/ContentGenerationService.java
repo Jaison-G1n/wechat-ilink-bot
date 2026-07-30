@@ -35,6 +35,10 @@ public class ContentGenerationService {
                 "第2张配图的AI绘画提示词",
                 "第3张配图的AI绘画提示词"
               ],
+              "ingredients": [
+                {"name": "食材名称", "quantity": 200, "unit": "g"},
+                {"name": "食材名称", "quantity": 100, "unit": "g"}
+              ],
               "dishSteps": ["步骤1", "步骤2", "步骤3"],
               "nutritionSummary": "营养概要描述",
               "workoutContent": "今日训练内容描述",
@@ -44,6 +48,7 @@ public class ContentGenerationService {
               "suggestedPublishTime": "建议发布时间 HH:mm",
               "riskWarnings": "内容风险提示，如涉及敏感词、夸大宣传等（无风险则填'无'）"
             }
+            注意：ingredients字段必须是一个数组，每个元素包含name（食材名称）、quantity（数量数字）、unit（单位），禁止把做菜步骤混入ingredients字段。
             """;
 
     @Qualifier("plainChatClient")
@@ -65,14 +70,14 @@ public class ContentGenerationService {
         }
         AiParsedContent parsed = parseAiResponse(raw);
 
-        // 修复点：调用 NutritionService 重算营养数据覆盖模型输出
-        String nutritionDataJson = recalculateNutrition(parsed);
+        String ingredientsJson = buildIngredientsJson(parsed);
 
-        // 修复点：校验关键字段是否缺失
-        List<String> missingFields = validateRequiredFields(parsed);
+        String nutritionDataJson = recalculateNutrition(parsed, ingredientsJson);
+
+        List<String> missingFields = validateAllFields(parsed, nutritionDataJson);
         boolean fieldsComplete = missingFields.isEmpty();
 
-        return new GenerationResult(parsed, nutritionDataJson, fieldsComplete, missingFields);
+        return new GenerationResult(parsed, ingredientsJson, nutritionDataJson, fieldsComplete, missingFields);
     }
 
     private String buildContext(WeeklyPlanRecord weekly, String planDate, String category) {
@@ -121,6 +126,8 @@ public class ContentGenerationService {
         String suggestedPublishTime = obj.getString("suggestedPublishTime");
         String riskWarnings = obj.getString("riskWarnings");
 
+        List<IngredientItem> ingredients = parseIngredients(obj.getJSONArray("ingredients"));
+
         List<String> warnings = new ArrayList<>();
         if ("无".equals(riskWarnings) || !StringUtils.hasText(riskWarnings)) {
             riskWarnings = "";
@@ -134,6 +141,7 @@ public class ContentGenerationService {
                 topicTags,
                 StringUtils.hasText(coverCopy) ? coverCopy : "",
                 imagePrompts,
+                ingredients,
                 dishSteps,
                 StringUtils.hasText(nutritionSummary) ? nutritionSummary : "",
                 StringUtils.hasText(workoutContent) ? workoutContent : "",
@@ -145,17 +153,42 @@ public class ContentGenerationService {
                 warnings);
     }
 
-    // 修复点：调用 NutritionService 重算营养数据
-    private String recalculateNutrition(AiParsedContent parsed) {
+    private List<IngredientItem> parseIngredients(com.alibaba.fastjson2.JSONArray arr) {
+        List<IngredientItem> result = new ArrayList<>();
+        if (arr == null) return result;
+        for (int i = 0; i < arr.size(); i++) {
+            com.alibaba.fastjson2.JSONObject item = arr.getJSONObject(i);
+            if (item == null) continue;
+            String name = item.getString("name");
+            if (!StringUtils.hasText(name)) continue;
+            BigDecimal quantity = item.getBigDecimal("quantity");
+            if (quantity == null) continue;
+            String unit = item.getString("unit");
+            if (!StringUtils.hasText(unit)) continue;
+            result.add(new IngredientItem(name.trim(), quantity, unit.trim()));
+        }
+        return result;
+    }
+
+    private String buildIngredientsJson(AiParsedContent parsed) {
+        if (parsed.ingredients().isEmpty()) return "[]";
+        return com.alibaba.fastjson2.JSONArray.from(parsed.ingredients().stream()
+                .map(i -> {
+                    com.alibaba.fastjson2.JSONObject obj = new com.alibaba.fastjson2.JSONObject();
+                    obj.put("name", i.name());
+                    obj.put("quantity", i.quantity());
+                    obj.put("unit", i.unit());
+                    return obj;
+                }).toList()).toJSONString();
+    }
+
+    private String recalculateNutrition(AiParsedContent parsed, String ingredientsJson) {
         try {
-            List<NutritionIngredient> ingredients = new ArrayList<>();
-            for (String step : parsed.dishSteps()) {
-                ingredients.add(new NutritionIngredient(step, BigDecimal.ONE, "份"));
-            }
-            if (ingredients.isEmpty()) {
-                return "{}";
-            }
-            NutritionRequest request = new NutritionRequest(ingredients, 1);
+            if (parsed.ingredients().isEmpty()) return "{}";
+            List<NutritionIngredient> nutritionIngredients = parsed.ingredients().stream()
+                    .map(i -> new NutritionIngredient(i.name(), i.quantity(), i.unit()))
+                    .toList();
+            NutritionRequest request = new NutritionRequest(nutritionIngredients, 1);
             NutritionResult result = nutritionService.calculate(request);
             if (result != null && result.success() && result.calculationComplete()) {
                 com.alibaba.fastjson2.JSONObject json = new com.alibaba.fastjson2.JSONObject();
@@ -173,20 +206,31 @@ public class ContentGenerationService {
         return "{}";
     }
 
-    // 修复点：校验关键字段，缺失则标记失败
-    private List<String> validateRequiredFields(AiParsedContent parsed) {
+    private List<String> validateAllFields(AiParsedContent parsed, String nutritionDataJson) {
         List<String> missing = new ArrayList<>();
         if (!StringUtils.hasText(parsed.title())) missing.add("title");
         if (!StringUtils.hasText(parsed.body())) missing.add("body");
         if (parsed.topicTags().isEmpty()) missing.add("topicTags");
         if (!StringUtils.hasText(parsed.coverCopy())) missing.add("coverCopy");
         if (parsed.imagePrompts().isEmpty()) missing.add("imagePrompts");
+        if (parsed.ingredients().isEmpty()) missing.add("ingredients");
+        if (parsed.dishSteps().isEmpty()) missing.add("dishSteps");
+        if (!StringUtils.hasText(parsed.nutritionSummary())) missing.add("nutritionSummary");
+        if (!StringUtils.hasText(parsed.workoutContent())) missing.add("workoutContent");
+        if (!StringUtils.hasText(parsed.videoScript())) missing.add("videoScript");
+        if (!StringUtils.hasText(parsed.voiceScript())) missing.add("voiceScript");
+        if (parsed.storyboard().isEmpty()) missing.add("storyboard");
+        if (!StringUtils.hasText(parsed.suggestedPublishTime())) missing.add("suggestedPublishTime");
+        if (!StringUtils.hasText(nutritionDataJson) || "{}".equals(nutritionDataJson)) missing.add("nutritionData");
         return missing;
     }
+
+    public record IngredientItem(String name, BigDecimal quantity, String unit) {}
 
     public record AiParsedContent(
             String title, String body, List<String> topicTags,
             String coverCopy, List<String> imagePrompts,
+            List<IngredientItem> ingredients,
             List<String> dishSteps, String nutritionSummary,
             String workoutContent, String videoScript, String voiceScript,
             List<String> storyboard, String suggestedPublishTime,
@@ -194,6 +238,7 @@ public class ContentGenerationService {
 
     public record GenerationResult(
             AiParsedContent content,
+            String ingredientsJson,
             String nutritionDataJson,
             boolean fieldsComplete,
             List<String> missingFields) {}

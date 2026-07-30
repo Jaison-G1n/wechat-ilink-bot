@@ -36,6 +36,14 @@ public class DailyContentPlanRepository {
                 """, Map.of("weeklyPlanId", weeklyPlanId, "uniqueKey", uniqueKey), this::mapRow).stream().findFirst();
     }
 
+    public Optional<DailyContentPlanRecord> findByUniqueKeyAndUserId(long weeklyPlanId, String uniqueKey, long userId) {
+        return jdbc.query("""
+                SELECT d.* FROM daily_content_plan d
+                JOIN weekly_plan w ON d.weekly_plan_id = w.id
+                WHERE d.weekly_plan_id=:weeklyPlanId AND d.unique_key=:uniqueKey AND w.user_id=:userId
+                """, Map.of("weeklyPlanId", weeklyPlanId, "uniqueKey", uniqueKey, "userId", userId), this::mapRow).stream().findFirst();
+    }
+
     public List<DailyContentPlanRecord> findByWeeklyPlanId(long weeklyPlanId) {
         return jdbc.query("""
                 SELECT * FROM daily_content_plan WHERE weekly_plan_id=:weeklyPlanId ORDER BY plan_date
@@ -59,7 +67,8 @@ public class DailyContentPlanRepository {
     public int updateContent(long id, String contentTitle, String contentBody, String topicTagsJson,
             String coverCopy, String imagePromptJson, String imageUrlsJson, String dishStepsJson,
             String nutritionDataJson, String workoutContent, String videoScript, String voiceScript,
-            String storyboardJson, String riskWarnings, String suggestedPublishTime, String status) {
+            String storyboardJson, String riskWarnings, String suggestedPublishTime, String status,
+            String ingredientsJson) {
         return jdbc.update("""
                 UPDATE daily_content_plan SET content_title=:contentTitle, content_body=:contentBody,
                     topic_tags_json=:topicTagsJson, cover_copy=:coverCopy,
@@ -68,6 +77,7 @@ public class DailyContentPlanRepository {
                     workout_content=:workoutContent, video_script=:videoScript, voice_script=:voiceScript,
                     storyboard_json=:storyboardJson, risk_warnings=:riskWarnings,
                     suggested_publish_time=:suggestedPublishTime, status=:status,
+                    ingredients_json=:ingredientsJson,
                     updated_at=CURRENT_TIMESTAMP
                 WHERE id=:id
                 """, new MapSqlParameterSource()
@@ -86,13 +96,36 @@ public class DailyContentPlanRepository {
                 .addValue("storyboardJson", storyboardJson)
                 .addValue("riskWarnings", riskWarnings)
                 .addValue("suggestedPublishTime", suggestedPublishTime)
-                .addValue("status", status));
+                .addValue("status", status)
+                .addValue("ingredientsJson", ingredientsJson));
     }
 
     public int updateStatus(long id, String status) {
         return jdbc.update("""
                 UPDATE daily_content_plan SET status=:status, updated_at=CURRENT_TIMESTAMP WHERE id=:id
                 """, Map.of("id", id, "status", status));
+    }
+
+    public int updateStatusWithPrior(long id, String status, String priorStatus) {
+        return jdbc.update("""
+                UPDATE daily_content_plan SET status=:status, updated_at=CURRENT_TIMESTAMP
+                WHERE id=:id AND status=:priorStatus
+                """, Map.of("id", id, "status", status, "priorStatus", priorStatus));
+    }
+
+    public int updateContentFields(long id, String contentTitle, String contentBody,
+            String topicTagsJson, String coverCopy) {
+        return jdbc.update("""
+                UPDATE daily_content_plan SET content_title=:contentTitle, content_body=:contentBody,
+                    topic_tags_json=:topicTagsJson, cover_copy=:coverCopy,
+                    updated_at=CURRENT_TIMESTAMP
+                WHERE id=:id
+                """, new MapSqlParameterSource()
+                .addValue("id", id)
+                .addValue("contentTitle", contentTitle)
+                .addValue("contentBody", contentBody)
+                .addValue("topicTagsJson", topicTagsJson)
+                .addValue("coverCopy", coverCopy));
     }
 
     private DailyContentPlanRecord mapRow(ResultSet rs, int rowNum) throws SQLException {
@@ -118,7 +151,8 @@ public class DailyContentPlanRepository {
                 rs.getString("status"),
                 parseTimestamp(rs, "generated_at"),
                 parseTimestamp(rs, "created_at"),
-                parseTimestamp(rs, "updated_at"));
+                parseTimestamp(rs, "updated_at"),
+                rs.getString("ingredients_json"));
     }
 
     private static OffsetDateTime parseTimestamp(ResultSet rs, String column) throws SQLException {

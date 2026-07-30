@@ -9,6 +9,7 @@ import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import org.springframework.util.StringUtils;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
@@ -43,6 +44,21 @@ public class PublishMediaRepository {
     public int updateSortOrder(long id, int sortOrder) {
         return jdbc.update("UPDATE publish_media SET sort_order=:sortOrder WHERE id=:id",
                 Map.of("id", id, "sortOrder", sortOrder));
+    }
+
+    public List<PublishMediaRecord> findByDraftIdAndUserId(long draftId, long userId) {
+        return jdbc.query("""
+                SELECT m.* FROM publish_media m
+                JOIN publish_draft d ON m.draft_id = d.id
+                WHERE m.draft_id=:draftId AND d.user_id=:userId
+                ORDER BY m.sort_order
+                """, Map.of("draftId", draftId, "userId", userId), this::mapRow);
+    }
+
+    public Optional<PublishMediaRecord> findByDraftIdAndUrl(long draftId, String mediaUrl) {
+        return jdbc.query("""
+                SELECT * FROM publish_media WHERE draft_id=:draftId AND media_url=:mediaUrl
+                """, Map.of("draftId", draftId, "mediaUrl", mediaUrl), this::mapRow).stream().findFirst();
     }
 
     private MapSqlParameterSource params(long draftId, String mediaUrl, String imagePrompt,

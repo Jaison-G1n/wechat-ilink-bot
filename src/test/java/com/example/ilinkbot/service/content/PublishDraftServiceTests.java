@@ -43,7 +43,7 @@ class PublishDraftServiceTests {
     private final OffsetDateTime now = OffsetDateTime.now();
     private final DailyContentPlanRecord dailyPlan = new DailyContentPlanRecord(10L, 1L, "2026-07-27",
             "减脂餐", "正文内容", "[\"健身\"]", "封面", "[]", "[]", "[]", "{}", "", "", "", "[]", "",
-            null, "daily_key", "GENERATED", now, now, now);
+            null, "daily_key", "GENERATED", now, now, now, "[]");
     private final PublishDraftRecord draftRecord = new PublishDraftRecord(100L, 1L, 10L,
             "减脂餐", "正文内容", "[\"健身\"]", "封面", "GENERATING", "XIAOHONGSHU",
             "draft_key", "DAILY_CONTENT", "", null, null, null, now, now);
@@ -296,6 +296,67 @@ class PublishDraftServiceTests {
         assertThatThrownBy(() -> service.getDraft("u1", 100L))
                 .isInstanceOf(ContentException.class)
                 .hasMessageContaining("not found or access denied");
+    }
+
+    @Test
+    void bindMediaWithUserAuthRejectsInvalidUrl() {
+        when(userResolver.requireDatabaseUserId("u1")).thenReturn(1L);
+        var readyDraft = new PublishDraftRecord(100L, 1L, 10L, "减脂餐", "正文内容",
+                "[\"健身\"]", "封面", "APPROVED", "XIAOHONGSHU",
+                "draft_key", "DAILY_CONTENT", "", null, null, null, now, now);
+        when(publishDraftRepository.findByIdAndUserId(100L, 1L)).thenReturn(Optional.of(readyDraft));
+
+        DraftResult result = service.bindMediaWithUserAuth("u1", 100L,
+                List.of("ftp://invalid"), List.of("prompt1"));
+        assertThat(result.success()).isFalse();
+        assertThat(result.errorCode()).isEqualTo("INVALID_MEDIA_URL");
+    }
+
+    @Test
+    void bindMediaWithUserAuthRejectsPublishedDraft() {
+        when(userResolver.requireDatabaseUserId("u1")).thenReturn(1L);
+        var publishedDraft = new PublishDraftRecord(100L, 1L, 10L, "减脂餐", "正文内容",
+                "[\"健身\"]", "封面", "PUBLISHED", "XIAOHONGSHU",
+                "draft_key", "DAILY_CONTENT", "", null, "http://url", now, now, now);
+        when(publishDraftRepository.findByIdAndUserId(100L, 1L)).thenReturn(Optional.of(publishedDraft));
+
+        DraftResult result = service.bindMediaWithUserAuth("u1", 100L,
+                List.of("http://valid.url/image.jpg"), List.of("prompt1"));
+        assertThat(result.success()).isFalse();
+        assertThat(result.errorCode()).isEqualTo("INVALID_STATUS");
+    }
+
+    @Test
+    void bindMediaWithUserAuthSucceeds() {
+        when(userResolver.requireDatabaseUserId("u1")).thenReturn(1L);
+        var approvedDraft = new PublishDraftRecord(100L, 1L, 10L, "减脂餐", "正文内容",
+                "[\"健身\"]", "封面", "APPROVED", "XIAOHONGSHU",
+                "draft_key", "DAILY_CONTENT", "", null, null, null, now, now);
+        when(publishDraftRepository.findByIdAndUserId(100L, 1L)).thenReturn(Optional.of(approvedDraft));
+        when(publishMediaRepository.findByDraftId(100L)).thenReturn(List.of(
+                new PublishMediaRecord(1L, 100L, "http://valid.url/image.jpg", "prompt1", "IMAGE", 0, now)));
+        var updatedDraft = new PublishDraftRecord(100L, 1L, 10L, "减脂餐", "正文内容",
+                "[\"健身\"]", "封面", "APPROVED", "XIAOHONGSHU",
+                "draft_key", "DAILY_CONTENT", "", null, null, null, now, now);
+        when(publishDraftRepository.findByIdAndUserId(100L, 1L)).thenReturn(Optional.of(approvedDraft), Optional.of(updatedDraft));
+
+        DraftResult result = service.bindMediaWithUserAuth("u1", 100L,
+                List.of("http://valid.url/image.jpg"), List.of("prompt1"));
+        assertThat(result.success()).isTrue();
+    }
+
+    @Test
+    void regenerateFieldRejectsVoiceScriptAndRiskWarnings() {
+        when(userResolver.requireDatabaseUserId("u1")).thenReturn(1L);
+        var generatingDraft = new PublishDraftRecord(100L, 1L, 10L, "减脂餐", "正文内容",
+                "[\"健身\"]", "封面", "VALIDATION_FAILED", "XIAOHONGSHU",
+                "draft_key", "DAILY_CONTENT", "", null, null, null, now, now);
+        when(publishDraftRepository.findByIdAndUserId(100L, 1L)).thenReturn(Optional.of(generatingDraft));
+
+        DraftResult result = service.regenerateField("u1", 100L,
+                new DraftRegenerateRequest(List.of("voiceScript", "riskWarnings"), null));
+        assertThat(result.success()).isFalse();
+        assertThat(result.errorCode()).isEqualTo("INVALID_FIELD");
     }
 
     @Test

@@ -34,9 +34,8 @@ public class PublishDraftService {
 
     private static final String PLATFORM_XIAOHONGSHU = "XIAOHONGSHU";
     private static final String SOURCE_DAILY_CONTENT = "DAILY_CONTENT";
-    // 修复点：定义可重生成字段白名单
     private static final Set<String> REGENERABLE_FIELDS = Set.of(
-            "title", "body", "coverCopy", "topicTags", "voiceScript", "riskWarnings");
+            "title", "body", "coverCopy", "topicTags");
 
     private final BotUserResolver userResolver;
     private final PublishDraftRepository publishDraftRepository;
@@ -89,7 +88,6 @@ public class PublishDraftService {
     @Transactional
     public DraftResult validateAndSubmit(String ilinkUserId, long draftId) {
         long userId = resolveUserId(ilinkUserId);
-        // 修复点：增加 userId 用户归属校验
         PublishDraftRecord draft = findOwnedDraftOrThrow(draftId, userId);
         log.info("validateAndSubmit draftId={} currentStatus={} userId={}", draftId, draft.status(), userId);
         ValidationResult transition = validationService.validateDraftStatusTransition(
@@ -100,13 +98,22 @@ public class PublishDraftService {
         List<ValidationItem> violations = validationService.validateDraft(draftId);
         boolean hasErrors = violations.stream().anyMatch(v -> !v.warning());
         if (hasErrors) {
-            publishDraftRepository.updateValidationResult(draftId, DraftStatus.VALIDATION_FAILED.name(),
+            int updated = publishDraftRepository.updateValidationResult(draftId, DraftStatus.VALIDATION_FAILED.name(),
                     buildValidationResultJson(violations));
+            if (updated != 1) {
+                log.warn("validateAndSubmit status update affected {} rows (expected 1) draftId={}", updated, draftId);
+            }
             log.warn("validateAndSubmit failed draftId={} violations={}", draftId, violations.size());
         } else {
-            // 修复点：校验通过后自动流转 VALIDATING → WAITING_APPROVAL
-            publishDraftRepository.updateStatus(draftId, DraftStatus.VALIDATING.name());
-            publishDraftRepository.updateStatus(draftId, DraftStatus.WAITING_APPROVAL.name());
+            int rows = publishDraftRepository.updateStatusWithPrior(draftId,
+                    DraftStatus.WAITING_APPROVAL.name(), DraftStatus.GENERATING.name());
+            if (rows != 1) {
+                rows = publishDraftRepository.updateStatusWithPrior(draftId,
+                        DraftStatus.WAITING_APPROVAL.name(), DraftStatus.VALIDATING.name());
+            }
+            if (rows != 1) {
+                log.warn("validateAndSubmit status transition affected {} rows (expected 1) draftId={}", rows, draftId);
+            }
             log.info("validateAndSubmit passed draftId={} -> WAITING_APPROVAL", draftId);
         }
         PublishDraftRecord updated = findOwnedDraftOrThrow(draftId, userId);
@@ -129,13 +136,19 @@ public class PublishDraftService {
 
         if (request.approved()) {
             performTransition(draft, DraftStatus.APPROVED);
-            publishDraftRepository.updateStatus(draftId, DraftStatus.APPROVED.name());
+            int rows = publishDraftRepository.updateStatusWithPrior(draftId,
+                    DraftStatus.APPROVED.name(), DraftStatus.WAITING_APPROVAL.name());
+            if (rows != 1) {
+                log.warn("approve status transition affected {} rows (expected 1) draftId={}", rows, draftId);
+            }
         } else {
-            // 修复点：驳回至 GENERATING，记录原因
             performTransition(draft, DraftStatus.GENERATING);
             String rejectReason = StringUtils.hasText(request.reviewComment())
                     ? request.reviewComment() : "rejected by admin";
-            publishDraftRepository.updateValidationResult(draftId, DraftStatus.GENERATING.name(), rejectReason);
+            int rows = publishDraftRepository.updateValidationResult(draftId, DraftStatus.GENERATING.name(), rejectReason);
+            if (rows != 1) {
+                log.warn("approve reject status update affected {} rows (expected 1) draftId={}", rows, draftId);
+            }
         }
         PublishDraftRecord updated = findOwnedDraftOrThrow(draftId, userId);
         return mapToResult(updated, List.of());
@@ -216,8 +229,15 @@ public class PublishDraftService {
             String coverCopy = regenerated.coverCopy() != null ? regenerated.coverCopy() : draft.coverCopy();
             publishDraftRepository.updateContent(draftId, title, body, tagsJson, coverCopy);
 
-            // 修复点：更新后自动重走校验
-            publishDraftRepository.updateStatus(draftId, DraftStatus.GENERATING.name());
+            if (regenerated.riskWarnings() != null) {
+                publishDraftRepository.updateRiskWarnings(draftId, regenerated.riskWarnings());
+            }
+
+            int rows = publishDraftRepository.updateStatusWithPrior(draftId,
+                    DraftStatus.GENERATING.name(), String.valueOf(DraftStatus.valueOf(draft.status())));
+            if (rows != 1) {
+                publishDraftRepository.updateStatus(draftId, DraftStatus.GENERATING.name());
+            }
             List<ValidationItem> violations = validationService.validateDraft(draftId);
             boolean hasErrors = violations.stream().anyMatch(v -> !v.warning());
             if (hasErrors) {
@@ -225,6 +245,11 @@ public class PublishDraftService {
                         buildValidationResultJson(violations));
                 log.warn("regenerateField validation failed draftId={} violations={}", draftId, violations.size());
             } else {
+                rows = publishDraftRepository.updateStatusWithPrior(draftId,
+                        DraftStatus.WAITING_APPROVAL.name(), DraftStatus.GENERATING.name());
+                if (rows != 1) {
+                    log.warn("regenerateField status->WAITING_APPROVAL affected {} rows (expected 1) draftId={}", rows, draftId);
+                }
                 log.info("regenerateField validation passed draftId={}", draftId);
             }
 
@@ -256,7 +281,6 @@ public class PublishDraftService {
         return mapToResult(updated, List.of("media fill ready"));
     }
 
-    // 修复点：内部方法保留无userId签名供workflow层调用
     @Transactional
     public DraftResult bindMedia(long draftId, List<String> mediaUrls, List<String> imagePrompts) {
         if (mediaUrls == null || mediaUrls.isEmpty()) {
@@ -274,18 +298,59 @@ public class PublishDraftService {
         publishMediaRepository.deleteByDraftId(draftId);
         List<PublishMediaRecord> mediaList = new ArrayList<>();
         for (int i = 0; i < mediaUrls.size(); i++) {
+            if (!isValidHttpUrl(mediaUrls.get(i))) {
+                return DraftResult.failure("INVALID_MEDIA_URL",
+                        "invalid media URL: " + mediaUrls.get(i) + "; only http/https URLs are allowed");
+            }
             String prompt = (imagePrompts != null && i < imagePrompts.size())
                     ? imagePrompts.get(i) : "";
             PublishMediaRecord media = publishMediaRepository.insert(
                     draftId, mediaUrls.get(i), prompt, "IMAGE", i);
             mediaList.add(media);
         }
-        publishDraftRepository.updateStatus(draftId, DraftStatus.WAITING_USER_PUBLISH.name());
+        publishDraftRepository.updateStatusWithPrior(draftId,
+                DraftStatus.WAITING_USER_PUBLISH.name(), DraftStatus.READY_TO_FILL.name());
         PublishDraftRecord updated = publishDraftRepository.findById(draftId)
                 .orElseThrow(() -> new ContentException("DRAFT_NOT_FOUND",
                         "publish draft not found id=" + draftId));
         log.info("bindMedia completed draftId={} boundMedia={}", draftId, mediaList.size());
         return mapToResult(updated, List.of());
+    }
+
+    @Transactional
+    public DraftResult bindMediaWithUserAuth(String ilinkUserId, long draftId,
+            List<String> mediaUrls, List<String> imagePrompts) {
+        long userId = resolveUserId(ilinkUserId);
+        PublishDraftRecord draft = findOwnedDraftOrThrow(draftId, userId);
+        DraftStatus current = DraftStatus.valueOf(draft.status());
+        if (current == DraftStatus.PUBLISHED || current == DraftStatus.CANCELLED
+                || current == DraftStatus.EXPIRED) {
+            return DraftResult.failure("INVALID_STATUS",
+                    "cannot modify media in status " + current);
+        }
+        if (mediaUrls == null || mediaUrls.isEmpty()) {
+            return DraftResult.failure("INVALID_REQUEST", "at least one media URL is required");
+        }
+        log.info("bindMediaWithUserAuth draftId={} userId={} mediaCount={}", draftId, userId, mediaUrls.size());
+        for (String url : mediaUrls) {
+            if (!isValidHttpUrl(url)) {
+                return DraftResult.failure("INVALID_MEDIA_URL",
+                        "invalid media URL: " + url + "; only http/https URLs are allowed");
+            }
+        }
+        publishMediaRepository.deleteByDraftId(draftId);
+        for (int i = 0; i < mediaUrls.size(); i++) {
+            String prompt = (imagePrompts != null && i < imagePrompts.size())
+                    ? imagePrompts.get(i) : "";
+            publishMediaRepository.insert(draftId, mediaUrls.get(i), prompt, "IMAGE", i);
+        }
+        PublishDraftRecord updated = findOwnedDraftOrThrow(draftId, userId);
+        log.info("bindMediaWithUserAuth completed draftId={}", draftId);
+        return mapToResult(updated, List.of());
+    }
+
+    private boolean isValidHttpUrl(String url) {
+        return url != null && (url.startsWith("http://") || url.startsWith("https://"));
     }
 
     // 修复点：内部方法保留无userId签名供workflow层调用
@@ -411,7 +476,6 @@ public class PublishDraftService {
                   "body": "新正文",
                   "coverCopy": "新封面文案",
                   "topicTags": ["标签1", "标签2"],
-                  "voiceScript": "配音稿",
                   "riskWarnings": "风险提示或'无'"
                 }
                 不需要重生成的字段请设为null。
@@ -419,7 +483,6 @@ public class PublishDraftService {
         return sb.toString();
     }
 
-    // 修复点：解析AI重生成结果
     private RegenerationResult parseRegenerationResult(String raw, List<String> requestedFields) {
         String json = raw.trim();
         if (json.startsWith("```")) {
@@ -441,10 +504,11 @@ public class PublishDraftService {
                 ? (obj.getJSONArray("topicTags") == null ? null : obj.getJSONArray("topicTags").toList(String.class))
                 : null;
         String coverCopy = requestedFields.contains("coverCopy") ? obj.getString("coverCopy") : null;
-        return new RegenerationResult(title, body, topicTags, coverCopy);
+        String riskWarnings = requestedFields.contains("riskWarnings") ? obj.getString("riskWarnings") : null;
+        return new RegenerationResult(title, body, topicTags, coverCopy, riskWarnings);
     }
 
-    private record RegenerationResult(String title, String body, List<String> topicTags, String coverCopy) {}
+    private record RegenerationResult(String title, String body, List<String> topicTags, String coverCopy, String riskWarnings) {}
 
     private DraftResult mapToResult(PublishDraftRecord record, List<String> warnings) {
         List<PublishMediaRecord> mediaRecords = publishMediaRepository.findByDraftId(record.id());

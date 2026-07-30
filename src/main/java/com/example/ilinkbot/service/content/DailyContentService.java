@@ -44,9 +44,8 @@ public class DailyContentService {
         log.info("generateDailyContent userId={} weeklyPlanId={} planDate={} uniqueKey={}",
                 userId, request.weeklyPlanId(), request.planDate(), request.uniqueKey());
 
-        // 修复点：幂等检查+原子插入+并发冲突回读
-        var existing = dailyContentPlanRepository.findByUniqueKey(
-                request.weeklyPlanId(), request.uniqueKey());
+        var existing = dailyContentPlanRepository.findByUniqueKeyAndUserId(
+                request.weeklyPlanId(), request.uniqueKey(), userId);
         if (existing.isPresent()) {
             DailyContentPlanRecord record = existing.get();
             log.info("generateDailyContent idempotent hit userId={} uniqueKey={} planId={}",
@@ -55,7 +54,6 @@ public class DailyContentService {
         }
 
         try {
-            // 修复点：校验 weeklyPlan 归属当前用户
             WeeklyPlanRecord weekly = weeklyPlanRepository.findByIdAndUserId(request.weeklyPlanId(), userId)
                     .orElseThrow(() -> new ContentException("WEEKLY_PLAN_NOT_FOUND_OR_FORBIDDEN",
                             "weekly plan not found or access denied id=" + request.weeklyPlanId()));
@@ -63,13 +61,22 @@ public class DailyContentService {
             DailyContentPlanRecord daily = dailyContentPlanRepository.insert(
                     request.weeklyPlanId(), request.planDate(), request.uniqueKey());
 
-            // 修复点：使用 ContentGenerationService 生成全量字段
             GenerationResult genResult = contentGenerationService.generateFullContent(
                     weekly, daily, request.planDate(),
                     request.category() != null ? request.category().getDescription() : null);
             AiParsedContent ai = genResult.content();
 
-            // 修复点：补齐所有持久化字段，不再传空值
+            boolean nutritionComplete = StringUtils.hasText(genResult.nutritionDataJson())
+                    && !"{}".equals(genResult.nutritionDataJson());
+            String finalStatus;
+            if (genResult.fieldsComplete() && nutritionComplete) {
+                finalStatus = "GENERATED";
+            } else {
+                finalStatus = "DRAFT";
+                log.warn("generateDailyContent fields/nutrition incomplete userId={} planId={} missing={} nutritionComplete={}",
+                        userId, daily.id(), genResult.missingFields(), nutritionComplete);
+            }
+
             dailyContentPlanRepository.updateContent(daily.id(), ai.title(), ai.body(),
                     com.alibaba.fastjson2.JSONArray.toJSONString(ai.topicTags()),
                     ai.coverCopy(),
@@ -83,21 +90,16 @@ public class DailyContentService {
                     com.alibaba.fastjson2.JSONArray.toJSONString(ai.storyboard()),
                     ai.riskWarnings(),
                     ai.suggestedPublishTime(),
-                    genResult.fieldsComplete() ? "GENERATED" : "DRAFT");
-
-            if (!genResult.fieldsComplete()) {
-                log.warn("generateDailyContent key fields missing userId={} planId={} missing={}",
-                        userId, daily.id(), genResult.missingFields());
-            }
+                    finalStatus,
+                    genResult.ingredientsJson());
 
             DailyContentPlanRecord updated = dailyContentPlanRepository.findById(daily.id())
                     .orElse(daily);
-            log.info("generateDailyContent completed userId={} planId={}", userId, updated.id());
+            log.info("generateDailyContent completed userId={} planId={} status={}", userId, updated.id(), finalStatus);
             return mapToResult(updated, ai.warnings());
         } catch (DuplicateKeyException e) {
-            // 修复点：并发唯一键冲突时回读
-            var existingAfterConflict = dailyContentPlanRepository.findByUniqueKey(
-                    request.weeklyPlanId(), request.uniqueKey());
+            var existingAfterConflict = dailyContentPlanRepository.findByUniqueKeyAndUserId(
+                    request.weeklyPlanId(), request.uniqueKey(), userId);
             if (existingAfterConflict.isPresent()) {
                 log.info("generateDailyContent idempotent hit after conflict userId={} uniqueKey={}",
                         userId, request.uniqueKey());
@@ -108,7 +110,8 @@ public class DailyContentService {
         }
     }
 
-    // 修复点：日内容生成后幂等创建草稿
+    private static final java.util.Set<String> DRAFT_READY_STATUSES = java.util.Set.of("GENERATED", "CONTENT_READY");
+
     @Transactional
     public DraftResult createDraftFromDailyContent(String ilinkUserId, long dailyContentPlanId) {
         if (!StringUtils.hasText(ilinkUserId)) {
@@ -121,8 +124,12 @@ public class DailyContentService {
                 .orElseThrow(() -> new ContentException("DAILY_PLAN_NOT_FOUND_OR_FORBIDDEN",
                         "daily content plan not found or access denied id=" + dailyContentPlanId));
 
+        if (!DRAFT_READY_STATUSES.contains(daily.status())) {
+            return DraftResult.failure("INVALID_STATUS",
+                    "daily content plan status must be GENERATED or CONTENT_READY, current=" + daily.status());
+        }
+
         String uniqueKey = "draft_from_daily_" + dailyContentPlanId + "_" + userId;
-        // 修复点：幂等创建，已存在时直接返回
         var existing = publishDraftRepository.findByUniqueKey(userId, uniqueKey);
         if (existing.isPresent()) {
             log.info("createDraftFromDailyContent idempotent hit userId={} draftId={}",
@@ -152,6 +159,7 @@ public class DailyContentService {
         return DailyContentResult.success(record.id(), record.weeklyPlanId(), record.planDate(),
                 record.contentTitle(), record.contentBody(), tags, record.coverCopy(),
                 prompts, urls, record.dishStepsJson(), record.nutritionDataJson(),
+                record.ingredientsJson(),
                 record.workoutContent(), record.videoScript(), record.voiceScript(),
                 record.riskWarnings(), record.suggestedPublishTime(), record.status(),
                 record.createdAt().toString(), warnings);

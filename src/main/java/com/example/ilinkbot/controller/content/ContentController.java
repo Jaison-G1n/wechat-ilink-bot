@@ -8,6 +8,7 @@ import com.example.ilinkbot.model.content.dto.DraftEditRequest;
 import com.example.ilinkbot.model.content.dto.DraftRegenerateRequest;
 import com.example.ilinkbot.model.content.dto.DraftResult;
 import com.example.ilinkbot.model.content.dto.GeneratePlanRequestDTO;
+import com.example.ilinkbot.model.content.dto.MediaBindRequest;
 import com.example.ilinkbot.model.content.dto.WeeklyPlanResult;
 import com.example.ilinkbot.service.content.DailyContentService;
 import com.example.ilinkbot.service.content.PublishDraftService;
@@ -155,6 +156,19 @@ public class ContentController {
         DraftResult result = publishDraftService.regenerateField(ilinkUserId, id, request);
         if (!result.success()) {
             return ResultDTO.failure(result.errorMessage() != null ? result.errorMessage() : "regenerate failed");
+        }
+        return ResultDTO.success(result);
+    }
+
+    @PostMapping("/publish-drafts/{id}/media")
+    public ResultDTO<DraftResult> bindMedia(
+            @RequestHeader("X-Bot-User-Id") @NotBlank String ilinkUserId,
+            @PathVariable long id,
+            @Valid @RequestBody MediaBindRequest request) {
+        DraftResult result = publishDraftService.bindMediaWithUserAuth(ilinkUserId, id,
+                request.mediaUrls(), request.imagePrompts());
+        if (!result.success()) {
+            return ResultDTO.failure(result.errorMessage() != null ? result.errorMessage() : "bind media failed");
         }
         return ResultDTO.success(result);
     }

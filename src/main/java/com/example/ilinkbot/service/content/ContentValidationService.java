@@ -42,12 +42,17 @@ public class ContentValidationService {
         checkTitle(plan.contentTitle(), items);
         checkBody(plan.contentBody(), items);
         checkTags(plan.topicTagsJson(), items);
-        checkNutrition(plan.nutritionDataJson(), items);
-        checkRiskWarnings(plan.riskWarnings(), items);
-        // 修复点：新增字段校验
+        checkCoverCopy(plan.coverCopy(), items);
+        checkImagePrompts(plan.imagePromptJson(), items);
+        checkIngredients(plan.ingredientsJson(), items);
         checkDishSteps(plan.dishStepsJson(), items);
+        checkNutrition(plan.nutritionDataJson(), items);
         checkWorkoutContent(plan.workoutContent(), items);
+        checkVideoScript(plan.videoScript(), items);
         checkVoiceScript(plan.voiceScript(), items);
+        checkStoryboard(plan.storyboardJson(), items);
+        checkSuggestedPublishTime(plan.suggestedPublishTime(), items);
+        checkRiskWarnings(plan.riskWarnings(), items);
         return items;
     }
 
@@ -60,7 +65,22 @@ public class ContentValidationService {
         checkTitle(draft.title(), items);
         checkBody(draft.body(), items);
         checkTags(draft.topicTagsJson(), items);
+        checkCoverCopy(draft.coverCopy(), items);
         checkRiskWarnings(draft.riskWarnings(), items);
+        if (draft.dailyContentPlanId() != null) {
+            DailyContentPlanRecord source = dailyContentPlanRepository.findById(draft.dailyContentPlanId()).orElse(null);
+            if (source != null) {
+                checkImagePrompts(source.imagePromptJson(), items);
+                checkIngredients(source.ingredientsJson(), items);
+                checkDishSteps(source.dishStepsJson(), items);
+                checkNutrition(source.nutritionDataJson(), items);
+                checkWorkoutContent(source.workoutContent(), items);
+                checkVideoScript(source.videoScript(), items);
+                checkVoiceScript(source.voiceScript(), items);
+                checkStoryboard(source.storyboardJson(), items);
+                checkSuggestedPublishTime(source.suggestedPublishTime(), items);
+            }
+        }
         return items;
     }
 
@@ -141,24 +161,57 @@ public class ContentValidationService {
         }
     }
 
-    // 修复点：校验菜品步骤
+    private void checkCoverCopy(String coverCopy, List<ValidationItem> items) {
+        if (!StringUtils.hasText(coverCopy)) {
+            items.add(new ValidationItem("COVER_COPY_EMPTY", "cover copy is empty", false));
+        }
+    }
+
+    private void checkImagePrompts(String imagePromptJson, List<ValidationItem> items) {
+        if (!StringUtils.hasText(imagePromptJson) || "[]".equals(imagePromptJson)) {
+            items.add(new ValidationItem("IMAGE_PROMPTS_EMPTY", "image prompts are empty", false));
+        }
+    }
+
+    private void checkIngredients(String ingredientsJson, List<ValidationItem> items) {
+        if (!StringUtils.hasText(ingredientsJson) || "[]".equals(ingredientsJson)) {
+            items.add(new ValidationItem("INGREDIENTS_MISSING", "ingredients are empty", false));
+        }
+    }
+
     private void checkDishSteps(String dishStepsJson, List<ValidationItem> items) {
         if (!StringUtils.hasText(dishStepsJson) || "[]".equals(dishStepsJson)) {
             items.add(new ValidationItem("DISH_STEPS_MISSING", "dish steps are empty", false));
         }
     }
 
-    // 修复点：校验训练内容
     private void checkWorkoutContent(String workoutContent, List<ValidationItem> items) {
         if (!StringUtils.hasText(workoutContent)) {
             items.add(new ValidationItem("WORKOUT_CONTENT_MISSING", "workout content is empty", true));
         }
     }
 
-    // 修复点：校验配音稿
+    private void checkVideoScript(String videoScript, List<ValidationItem> items) {
+        if (!StringUtils.hasText(videoScript)) {
+            items.add(new ValidationItem("VIDEO_SCRIPT_MISSING", "video script is empty", false));
+        }
+    }
+
     private void checkVoiceScript(String voiceScript, List<ValidationItem> items) {
         if (!StringUtils.hasText(voiceScript)) {
             items.add(new ValidationItem("VOICE_SCRIPT_MISSING", "voice script is empty", true));
+        }
+    }
+
+    private void checkStoryboard(String storyboardJson, List<ValidationItem> items) {
+        if (!StringUtils.hasText(storyboardJson) || "[]".equals(storyboardJson)) {
+            items.add(new ValidationItem("STORYBOARD_MISSING", "storyboard is empty", false));
+        }
+    }
+
+    private void checkSuggestedPublishTime(String suggestedPublishTime, List<ValidationItem> items) {
+        if (!StringUtils.hasText(suggestedPublishTime)) {
+            items.add(new ValidationItem("PUBLISH_TIME_MISSING", "suggested publish time is empty", true));
         }
     }
 

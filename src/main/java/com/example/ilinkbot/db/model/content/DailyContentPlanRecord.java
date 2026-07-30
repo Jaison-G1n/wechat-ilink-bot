@@ -24,5 +24,6 @@ public record DailyContentPlanRecord(
     String status,
     OffsetDateTime generatedAt,
     OffsetDateTime createdAt,
-    OffsetDateTime updatedAt
+    OffsetDateTime updatedAt,
+    String ingredientsJson
 ) {}

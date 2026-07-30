@@ -44,10 +44,15 @@ class ContentValidationServiceTests {
         OffsetDateTime now = OffsetDateTime.now();
         DailyContentPlanRecord plan = new DailyContentPlanRecord(1L, 1L, "2026-07-27",
                 "", "", "[]", "", "[]", "[]", "[]", "{}", "", "", "", "[]", "", null,
-                "daily_1_2026-07-27", "GENERATED", now, now, now);
+                "daily_1_2026-07-27", "GENERATED", now, now, now,
+                "[]");
         when(dailyContentPlanRepository.findById(1L)).thenReturn(Optional.of(plan));
         List<ValidationItem> result = service.validateDailyContent(1L);
         assertThat(result.stream().filter(v -> !v.warning())).isNotEmpty();
+        assertThat(result.stream().anyMatch(v -> v.code().equals("COVER_COPY_EMPTY"))).isTrue();
+        assertThat(result.stream().anyMatch(v -> v.code().equals("IMAGE_PROMPTS_EMPTY"))).isTrue();
+        assertThat(result.stream().anyMatch(v -> v.code().equals("INGREDIENTS_MISSING"))).isTrue();
+        assertThat(result.stream().anyMatch(v -> v.code().equals("DISH_STEPS_MISSING"))).isTrue();
     }
 
     @Test
@@ -56,10 +61,92 @@ class ContentValidationServiceTests {
         DailyContentPlanRecord plan = new DailyContentPlanRecord(1L, 1L, "2026-07-27",
                 "今日减脂餐", "详细正文内容", "[\"减脂\",\"健身餐\"]", "封面文案",
                 "[\"prompt1\"]", "[]", "[\"步骤1\",\"步骤2\"]", "{\"calories\":500}", "训练内容",
-                "", "配音稿", "[]", "", "12:00", "daily_1_2026-07-27", "GENERATED", now, now, now);
+                "视频脚本", "配音稿", "[\"分镜1\"]", "", "12:00", "daily_1_2026-07-27", "GENERATED",
+                now, now, now, "[{\"name\":\"鸡胸肉\",\"quantity\":200,\"unit\":\"g\"}]");
         when(dailyContentPlanRepository.findById(1L)).thenReturn(Optional.of(plan));
         List<ValidationItem> result = service.validateDailyContent(1L);
         assertThat(result.stream().anyMatch(v -> !v.warning())).isFalse();
+    }
+
+    @Test
+    void detectsMissingCoverCopy() {
+        OffsetDateTime now = OffsetDateTime.now();
+        DailyContentPlanRecord plan = new DailyContentPlanRecord(1L, 1L, "2026-07-27",
+                "标题", "正文", "[\"标签\"]", "", "[\"p1\"]", "[]", "[\"步骤1\"]",
+                "{\"calories\":500}", "训练", "脚本", "配音", "[\"分镜\"]", "", "12:00",
+                "key", "GENERATED", now, now, now,
+                "[{\"name\":\"鸡胸肉\",\"quantity\":200,\"unit\":\"g\"}]");
+        when(dailyContentPlanRepository.findById(1L)).thenReturn(Optional.of(plan));
+        List<ValidationItem> result = service.validateDailyContent(1L);
+        assertThat(result.stream().anyMatch(v -> v.code().equals("COVER_COPY_EMPTY"))).isTrue();
+    }
+
+    @Test
+    void detectsEmptyImagePrompts() {
+        OffsetDateTime now = OffsetDateTime.now();
+        DailyContentPlanRecord plan = new DailyContentPlanRecord(1L, 1L, "2026-07-27",
+                "标题", "正文", "[\"标签\"]", "封面", "[]", "[]", "[\"步骤1\"]",
+                "{\"calories\":500}", "训练", "脚本", "配音", "[\"分镜\"]", "", "12:00",
+                "key", "GENERATED", now, now, now,
+                "[{\"name\":\"鸡胸肉\",\"quantity\":200,\"unit\":\"g\"}]");
+        when(dailyContentPlanRepository.findById(1L)).thenReturn(Optional.of(plan));
+        List<ValidationItem> result = service.validateDailyContent(1L);
+        assertThat(result.stream().anyMatch(v -> v.code().equals("IMAGE_PROMPTS_EMPTY"))).isTrue();
+    }
+
+    @Test
+    void detectsEmptyVideoScript() {
+        OffsetDateTime now = OffsetDateTime.now();
+        DailyContentPlanRecord plan = new DailyContentPlanRecord(1L, 1L, "2026-07-27",
+                "标题", "正文", "[\"标签\"]", "封面", "[\"p1\"]", "[]", "[\"步骤1\"]",
+                "{\"calories\":500}", "训练", "", "配音", "[\"分镜\"]", "", "12:00",
+                "key", "GENERATED", now, now, now,
+                "[{\"name\":\"鸡胸肉\",\"quantity\":200,\"unit\":\"g\"}]");
+        when(dailyContentPlanRepository.findById(1L)).thenReturn(Optional.of(plan));
+        List<ValidationItem> result = service.validateDailyContent(1L);
+        assertThat(result.stream().anyMatch(v -> v.code().equals("VIDEO_SCRIPT_MISSING"))).isTrue();
+    }
+
+    @Test
+    void detectsEmptyStoryboard() {
+        OffsetDateTime now = OffsetDateTime.now();
+        DailyContentPlanRecord plan = new DailyContentPlanRecord(1L, 1L, "2026-07-27",
+                "标题", "正文", "[\"标签\"]", "封面", "[\"p1\"]", "[]", "[\"步骤1\"]",
+                "{\"calories\":500}", "训练", "脚本", "配音", "[]", "", "12:00",
+                "key", "GENERATED", now, now, now,
+                "[{\"name\":\"鸡胸肉\",\"quantity\":200,\"unit\":\"g\"}]");
+        when(dailyContentPlanRepository.findById(1L)).thenReturn(Optional.of(plan));
+        List<ValidationItem> result = service.validateDailyContent(1L);
+        assertThat(result.stream().anyMatch(v -> v.code().equals("STORYBOARD_MISSING"))).isTrue();
+    }
+
+    @Test
+    void draftValidatesSourceFields() {
+        OffsetDateTime now = OffsetDateTime.now();
+        PublishDraftRecord draft = new PublishDraftRecord(100L, 1L, 1L,
+                "标题", "正文", "[\"标签\"]", "封面", "GENERATING", "XIAOHONGSHU",
+                "key", "DAILY_CONTENT", "", null, null, null, now, now);
+        DailyContentPlanRecord source = new DailyContentPlanRecord(1L, 1L, "2026-07-27",
+                "标题", "正文", "[\"标签\"]", "封面", "[]", "[]", "[]", "{}",
+                "", "", "", "[]", "", null, "key", "GENERATED", now, now, now, "[]");
+        when(publishDraftRepository.findById(100L)).thenReturn(Optional.of(draft));
+        when(dailyContentPlanRepository.findById(1L)).thenReturn(Optional.of(source));
+        List<ValidationItem> result = service.validateDraft(100L);
+        assertThat(result.stream().anyMatch(v -> v.code().equals("INGREDIENTS_MISSING"))).isTrue();
+        assertThat(result.stream().anyMatch(v -> v.code().equals("DISH_STEPS_MISSING"))).isTrue();
+    }
+
+    @Test
+    void detectsEmptyPublishTime() {
+        OffsetDateTime now = OffsetDateTime.now();
+        DailyContentPlanRecord plan = new DailyContentPlanRecord(1L, 1L, "2026-07-27",
+                "标题", "正文", "[\"标签\"]", "封面", "[\"p1\"]", "[]", "[\"步骤1\"]",
+                "{\"calories\":500}", "训练", "脚本", "配音", "[\"分镜\"]", "", "",
+                "key", "GENERATED", now, now, now,
+                "[{\"name\":\"鸡胸肉\",\"quantity\":200,\"unit\":\"g\"}]");
+        when(dailyContentPlanRepository.findById(1L)).thenReturn(Optional.of(plan));
+        List<ValidationItem> result = service.validateDailyContent(1L);
+        assertThat(result.stream().anyMatch(v -> v.code().equals("PUBLISH_TIME_MISSING"))).isTrue();
     }
 
     @Test
@@ -156,7 +243,8 @@ class ContentValidationServiceTests {
         OffsetDateTime now = OffsetDateTime.now();
         DailyContentPlanRecord plan = new DailyContentPlanRecord(1L, 1L, "2026-07-27",
                 "标题", "正文", "[\"标签\"]", "封面", "[\"prompt1\"]", "[]", "[]", "{}",
-                "", "", "", "[]", "", "12:00", "key", "GENERATED", now, now, now);
+                "", "", "", "[]", "", "12:00", "key", "GENERATED", now, now, now,
+                "[]");
         when(dailyContentPlanRepository.findById(1L)).thenReturn(Optional.of(plan));
         List<ValidationItem> result = service.validateDailyContent(1L);
         assertThat(result.stream().anyMatch(v -> v.code().equals("DISH_STEPS_MISSING"))).isTrue();
@@ -167,8 +255,9 @@ class ContentValidationServiceTests {
         OffsetDateTime now = OffsetDateTime.now();
         DailyContentPlanRecord plan = new DailyContentPlanRecord(1L, 1L, "2026-07-27",
                 "标题", "正文", "[\"标签\"]", "封面", "[\"prompt1\"]", "[]", "[\"步骤1\"]",
-                "{\"calories\":500}", "训练内容", "", "配音稿", "[]", "", "12:00",
-                "key", "GENERATED", now, now, now);
+                "{\"calories\":500}", "训练内容", "视频脚本", "配音稿", "[\"分镜1\"]", "", "12:00",
+                "key", "GENERATED", now, now, now,
+                "[{\"name\":\"鸡胸肉\",\"quantity\":200,\"unit\":\"g\"}]");
         when(dailyContentPlanRepository.findById(1L)).thenReturn(Optional.of(plan));
         List<ValidationItem> result = service.validateDailyContent(1L);
         assertThat(result.stream().anyMatch(v -> v.code().equals("DISH_STEPS_MISSING"))).isFalse();

@@ -29,11 +29,14 @@ com.example.ilinkbot
 │   └── health/                  # 11 tool classes
 ├── intent/                      # Intent detectors (semantic text, voice, audio, image)
 ├── handler/                     # Message handlers (voice, image, file)
-├── service/                     # chat, recipe, health, weather, content, publish, workflow, ...
-├── controller/                  # REST: ContentController, BloggerWorkflowController, PublishSessionController
+├── service/                     # chat, recipe, health, weather, content, publish,
+│                                # workflow, analytics, exercise, pantry, nutrition,
+│                                # grocery, grocery, reminder, voice, user, login
+├── controller/                  # REST: ContentController, BloggerWorkflowController,
+│                                # PublishSessionController, AnalyticsController
 ├── model/                       # DTOs/records
 ├── client/                      # External API clients (QWeather, Tianapi, vision, audio, TTS, image gen)
-├── db/                          # Persistence services, JPA repositories
+├── db/                          # Persistence services, JPA repositories (incl. db/analytics/)
 ├── scheduler/                   # ReminderPushScheduler
 ├── storage/                     # LocalMediaStorageService
 └── exception/, interaction/
@@ -56,14 +59,14 @@ com.example.ilinkbot
 12. Explicit dinner planning
 13. Combined health planning (diet + workout + planning keywords)
 14. `FastTextRouteClassifier` → PLAIN_CHAT / TOOL_AGENT / SEMANTIC_FALLBACK
-15. Semantic fallback → handler or plain chat
+15. Semantic fallback → SemanticTextIntentDetector or plain chat
 
 ### Agent chat flow
 `TextMessageRouter` → `AgentChatService` → Spring AI `ChatClient` (agentChatClient) → model + @Tool methods
 
 ### Two `ChatClient` beans
-- `plainChatClient` (@Primary) — no tools, `plain-system-prompt`, model from `llm.plain-model`
-- `agentChatClient` — 13 tool classes registered, `system-prompt`, model from `llm.model`
+- `plainChatClient` (@Primary) — no tools, `plain-system-prompt` ("Answer ordinary chat, explanations, and writing requests in concise Chinese. Do not claim to have called tools, fetched live data, generated files, or completed external actions."), model from `llm.plain-model`
+- `agentChatClient` — 13 tool classes registered, `system-prompt` ("你是一位温柔、成熟、耐心的知心大姐姐。"), model from `llm.model`
 - `AgentLoopGuard` (`ToolExecutionEligibilityChecker`) limits tool iterations to `llm.max-tool-iterations` (default 8)
 
 ## Tool conventions (enforced by `ToolRegistrationContractTests`)
@@ -81,30 +84,32 @@ com.example.ilinkbot
 
 - **Temporary SQLite DB** — `@DynamicPropertySource` overrides `spring.datasource.url` to a temp file
 - **No real external calls** — mock services, fixed results (no model, weather, nutrition, WeChat)
-- **Context smoke test** — `ApplicationContextSmokeTests` verifies all key beans including `BloggerPublishingWorkflowService`
+- **Context smoke test** — `ApplicationContextSmokeTests` verifies all key beans
 - **Tool contract tests** — `ToolRegistrationContractTests` validates names (≥15 unique), descriptions, no userId fields, full central registration
-- **DB migration tests** — `HealthDatabaseMigrationTests` runs Flyway from empty DB and from V8 copy; checks tables, indexes, FK constraints
+- **DB migration tests** — `HealthDatabaseMigrationTests` runs Flyway from empty DB and from V8 copy; also `AnalyticsMigrationTests`
 - **Tool delegation tests** — `HealthToolDelegationTests` uses `MethodToolCallbackProvider` for real `ToolCallback` invocation with `ToolContext`
-- **Key test groups**: `HealthPlanningServiceTests`, `EnergyInServiceTests`, `NutritionServiceTests`, `EnergyOutServiceTests`, `WorkoutPlanServiceTests`, `PantryServiceTests`, `HealthIntentRoutingTests`
+- **Key test groups**: `HealthPlanningServiceTests`, `EnergyInServiceTests`, `NutritionServiceTests`, `EnergyOutServiceTests`, `WorkoutPlanServiceTests`, `PantryServiceTests`, `GroceryServiceLocalFirstTests`, `RecipeServiceLocalCatalogTests`, `HealthIntentRoutingTests`, `AnalyticsServiceTests`, `BloggerPublishingWorkflowServiceTests`, `WeeklyPlanningServiceTests`, `DailyContentServiceTests`, `PublishDraftServiceTests`, `ContentValidationServiceTests`
 
 ## DB & Flyway
 
-- 18 migrations (V1–V18) in `src/main/resources/db/migration/`
+- 25 migrations (V1–V25) in `src/main/resources/db/migration/`
   - V1–V15: core schema (users, health profile, pantry, recipes, exercises, reminders)
   - V16–V18: content/blogger module (weekly_plan, daily_content_plan, publish_draft, publish_media, publish_session)
+  - V19–V25: analytics/social/content strategy (social_metrics, content_strategy, comment_analysis, publish_session enforcement, analytics review)
 - SQLite with Hikari `connection-init-sql: PRAGMA foreign_keys=ON`
 - Unique constraints + FK with CASCADE on user delete; tested via `PRAGMA foreign_key_check`
 
 ## Config loading
 
 - `application.yml` imports `optional:file:.env[.properties]`
-- ~95 env vars (see `.env.example`) — API keys for DashScope, QWeather, Tianapi, local paths for ffmpeg/ffprobe/fonts, TTS model/voice, video settings
+- ~80 env vars (see `.env.example`) — API keys for DashScope, QWeather, Tianapi, local paths for ffmpeg/ffprobe/fonts, TTS model/voice, video settings
 
 ## Important gotchas
 
 - When adding a new tool: create `@Tool` class + Service + DTOs + tests, then add parameter to `SpringAiChatConfig.agentChatClient(...)`. Do not create a second chat orchestration class or pre-register tools.
-- Tool classes live in `com.example.ilinkbot.tools` or `com.example.ilinkbot.tools.health`. The import in `SpringAiChatConfig` uses `com.example.ilinkbot.tools.*` — match this exactly.
+- Tool classes live in `com.example.ilinkbot.tools` or `com.example.ilinkbot.tools.health`. The import in `SpringAiChatConfig` uses individual imports (not wildcard) — add explicit imports for new tools.
 - Run `.\mvnw.cmd clean test` before opening a PR. Tests use temp databases and no network.
+- Default model in `.env.example` is `qwen3.6-plus`; `plainChatClient` defaults to `qwen3.5-flash-2026-02-23`; `agentChatClient` defaults to `qwen3.7-plus` in code.
 - Health formula details, unit rules, and migration history are documented in `docs/health-tools-integration.md`.
 - Spring AI agent architecture is documented in `docs/spring-ai-agent-architecture.md`.
 - Content/blogger module design contract is in `content_contract.md` (services: `WeeklyPlanningService`, `DailyContentService`, `PublishDraftService`, `ContentValidationService`; controllers: `ContentController`, `BloggerWorkflowController`, `PublishSessionController`).
