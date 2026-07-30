@@ -1,36 +1,48 @@
 import { PublishSessionApi } from "../api/publish-session-api.js";
 
 let currentDraft = null;
-let sessionFailed = false;
+let sessionClosed = false;
+const DEFAULT_BASE_URL = "http://localhost:8088";
 
 const value = (id) => document.getElementById(id).value.trim();
 const status = (text) => { document.getElementById("status").textContent = text; };
 const api = () => new PublishSessionApi(value("baseUrl"), value("userId"));
 
+void loadSettings();
+document.getElementById("baseUrl").addEventListener("change", () => {
+  void chrome.storage.local.set({ baseUrl: value("baseUrl") });
+});
+
+async function loadSettings() {
+  const settings = await chrome.storage.local.get({ baseUrl: DEFAULT_BASE_URL });
+  document.getElementById("baseUrl").value = settings.baseUrl;
+}
+
 document.getElementById("load").onclick = async () => {
+  let sessionReady = false;
   try {
     const token = value("token");
     currentDraft = await api().getDraft(token);
     await api().markStarted(token);
-    sessionFailed = false;
+    sessionReady = true;
+    sessionClosed = false;
     document.getElementById("confirm").disabled = false;
     document.getElementById("preview").value = `${currentDraft.title}\n\n${currentDraft.content}\n\n${currentDraft.topics.map((topic) => `#${topic}`).join(" ")}`;
     renderMedia(currentDraft);
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
     const result = await chrome.tabs.sendMessage(tab.id, { type: "FILL_DRAFT", draft: currentDraft });
     if (result?.success) {
-      status(result.topicMode === "CONTENT_FALLBACK"
-        ? "已填充标题、正文和话题，请检查素材后手动发布。"
-        : "已填充标题、正文和话题，请检查素材后手动发布。");
+      const warning = result.failedTopics?.length
+        ? `话题 ${result.failedTopics.join("、")} 未确认写入，请手动检查。`
+        : "";
+      status(`自动填充完成（${result.topicsWritten ?? 0}/${result.topicsRequested ?? 0} 个话题）。${warning}仍可复制文案、下载素材并手动发布。`);
     } else {
-      await reportFailure(result?.reason || "PAGE_ADAPTER_NOT_FOUND", result?.message || "未找到小红书发布页填写控件");
-      status("页面未适配，已回传失败。可复制文案并下载素材作为人工兜底。");
+      status(`自动填充未完成：${result?.message || result?.reason || "页面未适配"}。会话仍有效，可复制文案、下载素材并手动发布。`);
     }
   } catch (error) {
-    if (currentDraft && !sessionFailed) {
-      await reportFailure("PAGE_ADAPTER_UNREACHABLE", error.message);
-    }
-    status(`读取或填充失败：${error.message}`);
+    status(sessionReady
+      ? `自动填充失败：${error.message}。会话仍有效，可手动完成发布。`
+      : `读取发布会话失败：${error.message}。请检查用户 ID、Token 和后端地址。`);
   }
 };
 
@@ -66,7 +78,7 @@ document.getElementById("downloadAll").onclick = async () => {
 };
 
 document.getElementById("confirm").onclick = async () => {
-  if (sessionFailed) { status("该发布会话已标记失败，请重新创建发布会话。 "); return; }
+  if (sessionClosed) { status("该发布会话已标记失败，请重新创建发布会话。 "); return; }
   try {
     await api().confirm(value("token"), value("postUrl"));
     status("发布结果已回传。");
@@ -88,7 +100,7 @@ document.getElementById("reportFailure").onclick = async () => {
 async function reportFailure(code, message) {
   if (!value("token")) throw new Error("请先填写发布会话 Token");
   await api().fail(value("token"), code, message);
-  sessionFailed = true;
+  sessionClosed = true;
   document.getElementById("confirm").disabled = true;
 }
 

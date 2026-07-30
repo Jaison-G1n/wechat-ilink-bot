@@ -3,9 +3,6 @@ package com.example.ilinkbot.service.publish;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyInt;
-import static org.mockito.ArgumentMatchers.anyLong;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -23,6 +20,7 @@ import java.time.OffsetDateTime;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.dao.DuplicateKeyException;
 
 class PublishSessionServiceTests {
 
@@ -33,7 +31,7 @@ class PublishSessionServiceTests {
             repository, botUserPersistenceService, tokenService, new ObjectMapper());
 
     @Test
-    void retiresPreviousOpenSessionBeforeCreatingNewTokenForSameDraftVersion() {
+    void createsSessionWithOpaqueTokenForDraftVersion() {
         when(botUserPersistenceService.findOrCreate("ilink-user")).thenReturn(user());
         when(tokenService.createToken()).thenReturn("new-token");
         when(tokenService.hash("new-token")).thenReturn("token-hash");
@@ -44,12 +42,25 @@ class PublishSessionServiceTests {
 
         assertThat(response.token()).isEqualTo("new-token");
         assertThat(response.expiresAt()).isAfter(OffsetDateTime.now());
-        verify(repository).closeOpenByUserAndDraftVersion(anyLong(), anyString(), anyInt(), any());
         ArgumentCaptor<PublishSessionRecord> record = ArgumentCaptor.forClass(PublishSessionRecord.class);
         verify(repository).insert(record.capture());
         assertThat(record.getValue().draftId()).isEqualTo("42");
         assertThat(record.getValue().draftVersion()).isEqualTo(3);
         assertThat(record.getValue().tokenHash()).isEqualTo("token-hash");
+    }
+
+    @Test
+    void convertsActiveSessionUniqueConflictToStableBusinessError() {
+        when(botUserPersistenceService.findOrCreate("ilink-user")).thenReturn(user());
+        when(tokenService.createToken()).thenReturn("new-token");
+        when(tokenService.hash("new-token")).thenReturn("token-hash");
+        when(repository.insert(any(PublishSessionRecord.class))).thenThrow(
+                new DuplicateKeyException("UNIQUE constraint failed: publish_session.user_id, "
+                        + "publish_session.draft_id, publish_session.draft_version"));
+
+        assertThatThrownBy(() -> service.create("ilink-user", draft()))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("PUBLISH_SESSION_ALREADY_ACTIVE");
     }
 
     @Test
@@ -60,7 +71,6 @@ class PublishSessionServiceTests {
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("approved draft snapshot is incomplete");
 
-        verify(repository, never()).closeOpenByUserAndDraftVersion(anyLong(), anyString(), anyInt(), any());
         verify(repository, never()).insert(any(PublishSessionRecord.class));
     }
 

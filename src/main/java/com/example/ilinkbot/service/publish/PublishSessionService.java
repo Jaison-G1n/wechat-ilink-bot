@@ -17,7 +17,9 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
+import java.util.Locale;
 import lombok.RequiredArgsConstructor;
+import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -37,16 +39,19 @@ public class PublishSessionService {
         requireUserId(ilinkUserId); validateDraft(draft);
         BotUserRecord user = botUserPersistenceService.findOrCreate(ilinkUserId.trim());
         OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
-        // Tokens are stored only as hashes, so an existing token cannot be returned safely.
-        // Retire a previous unfinished attempt before issuing a new one for the same draft version.
-        repository.closeOpenByUserAndDraftVersion(user.id(), draft.draftId(), draft.draftVersion(), now);
-
         String token = tokenService.createToken();
         OffsetDateTime expiresAt = now.plus(SESSION_TTL);
-        repository.insert(new PublishSessionRecord(UUID.randomUUID().toString(), user.id(), draft.draftId(),
-                draft.draftVersion(), draft.title().trim(), draft.content().trim(), writeList(draft.topics()),
-                writeList(draft.mediaUrls()), tokenService.hash(token), PublishSessionStatus.CREATED, expiresAt,
-                null, null, null, null, null, null, null));
+        try {
+            repository.insert(new PublishSessionRecord(UUID.randomUUID().toString(), user.id(), draft.draftId(),
+                    draft.draftVersion(), draft.title().trim(), draft.content().trim(), writeList(draft.topics()),
+                    writeList(draft.mediaUrls()), tokenService.hash(token), PublishSessionStatus.CREATED, expiresAt,
+                    null, null, null, null, null, null, null));
+        } catch (DataAccessException exception) {
+            if (isActiveSessionConflict(exception)) {
+                throw new IllegalStateException("PUBLISH_SESSION_ALREADY_ACTIVE", exception);
+            }
+            throw exception;
+        }
         return new PublishSessionCreatedResponse(token, expiresAt);
     }
 
@@ -95,6 +100,14 @@ public class PublishSessionService {
     }
     private void validateDraft(PublishDraftSnapshot draft) {
         if (draft == null || !StringUtils.hasText(draft.draftId()) || draft.draftVersion() < 1 || !StringUtils.hasText(draft.title()) || !StringUtils.hasText(draft.content()) || draft.mediaUrls() == null || draft.mediaUrls().isEmpty()) throw new IllegalArgumentException("approved draft snapshot is incomplete");
+    }
+    private boolean isActiveSessionConflict(DataAccessException exception) {
+        String message = exception.toString().toLowerCase(Locale.ROOT);
+        return message.contains("uq_publish_session_active_draft")
+                || (message.contains("unique")
+                && message.contains("publish_session.user_id")
+                && message.contains("publish_session.draft_id")
+                && message.contains("publish_session.draft_version"));
     }
     private void requireUserId(String value) { if (!StringUtils.hasText(value)) throw new IllegalArgumentException("trusted user context is required"); }
     private String writeList(List<String> values) { try { return objectMapper.writeValueAsString(values == null ? List.of() : values); } catch (JsonProcessingException e) { throw new IllegalStateException("PUBLISH_SESSION_SERIALIZATION_FAILED", e); } }

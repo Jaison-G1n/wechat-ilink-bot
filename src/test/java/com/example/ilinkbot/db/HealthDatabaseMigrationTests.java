@@ -46,6 +46,7 @@ class HealthDatabaseMigrationTests {
             assertThat(columns(statement, "publish_session")).contains(
                     "draft_id", "token_hash", "status", "expires_at", "post_url");
             assertThat(indexNames(statement, "publish_session")).contains("idx_publish_session_expiry");
+            assertThat(indexNames(statement, "publish_session")).contains("uq_publish_session_active_draft");
             assertThat(rows(statement, "PRAGMA foreign_key_check")).isEmpty();
         }
     }
