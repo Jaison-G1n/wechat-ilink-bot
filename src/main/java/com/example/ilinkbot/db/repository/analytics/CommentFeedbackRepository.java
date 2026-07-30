@@ -23,7 +23,11 @@ import org.springframework.util.StringUtils;
         return jdbc.query("SELECT * FROM comment_feedback WHERE content_hash=:hash",
                 Map.of("hash", contentHash), this::mapRow).stream().findFirst();
     }
- 
+
+    public Optional<CommentFeedbackRecord> findByPostIdAndContentHash(long postId, String contentHash) {
+        return jdbc.query("SELECT * FROM comment_feedback WHERE post_id=:postId AND content_hash=:contentHash",
+                Map.of("postId", postId, "contentHash", contentHash), this::mapRow).stream().findFirst();
+    }
 
     private final NamedParameterJdbcTemplate jdbc;
 

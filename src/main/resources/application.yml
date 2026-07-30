@@ -421,3 +421,7 @@ voice-preference:
         description: "温顺乖巧"
         scenarios: "陪伴聊天"
         tags: [ 温柔, 可爱 ]
+
+
+analytics:
+  hmac-secret: ${ANALYTICS_HMAC_SECRET:ilink-analytics-hmac-key}

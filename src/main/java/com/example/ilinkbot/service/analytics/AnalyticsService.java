@@ -36,7 +36,8 @@ import org.springframework.util.StringUtils;
 @RequiredArgsConstructor
 public class AnalyticsService {
 
-    private static final String HMAC_SECRET = "ilink-analytics-hmac-key";
+    @org.springframework.beans.factory.annotation.Value("${analytics.hmac-secret:ilink-analytics-hmac-key}")
+    private String hmacSecret;
     private static final String HEALTH_SAFETY_KEY = "healthSafetyRules";
 
     private final BotUserResolver userResolver;
@@ -56,6 +57,15 @@ public class AnalyticsService {
         long userId = resolveUserId(ilinkUserId);
         if (!StringUtils.hasText(postUrl) || !StringUtils.hasText(publishedAt)) {
             throw new IllegalArgumentException("POST_URL_AND_PUBLISHED_AT_REQUIRED");
+        }
+        if (draftId != null) {
+            List<SocialPostRecord> existing = socialPostRepository.findByDraftId(draftId);
+            for (SocialPostRecord p : existing) {
+                if (p.userId() == userId && postUrl.equals(p.postUrl())) {
+                    log.info("registerPublishedPost idempotent hit userId={} postId={}", userId, p.id());
+                    return p;
+                }
+            }
         }
         SocialPostRecord record = socialPostRepository.insert(
                 userId, draftId, postUrl, "XIAOHONGSHU", publishedAt);
@@ -117,7 +127,7 @@ public class AnalyticsService {
         // 3. 内容hash — 用于去重
         String contentHash = sha256(anonymized);
         // 4. 去重
-        Optional<CommentFeedbackRecord> existing = commentFeedbackRepository.findByContentHash(contentHash);
+        Optional<CommentFeedbackRecord> existing = commentFeedbackRepository.findByPostIdAndContentHash(postId, contentHash);
         if (existing.isPresent()) {
             log.info("saveComment duplicate ignored postId={} hash={}", postId, contentHash);
             return existing.get();
@@ -161,11 +171,17 @@ public class AnalyticsService {
                 .orElseThrow(() -> new IllegalArgumentException("NO_METRICS_FOR_POST"));
         String dateStr = post.publishedAt().toString().substring(0, 10);
         String uniqueKey = "single_" + dateStr + "_" + postId;
+        ContentPerformanceReviewRecord existing = contentPerformanceReviewRepository
+                .findByUniqueKey(userId, uniqueKey).orElse(null);
+        if (existing != null) {
+            log.info("generateSinglePostReview idempotent hit postId={} reviewId={}", postId, existing.id());
+            return existing;
+        }
         PerformanceMetrics pm = calculatePerformance(latest.viewCount(), latest.likeCount(),
                 latest.collectCount(), latest.commentCount(), latest.shareCount(), latest.followerGrowth());
         String suggestions = "点赞率=" + pm.likeRate() + "%,收藏率=" + pm.collectRate()
                 + "%,评论率=" + pm.commentRate() + "%";
-        return contentPerformanceReviewRepository.insert(userId, dateStr, dateStr, 1,
+        return contentPerformanceReviewRepository.insert(userId, postId,dateStr, dateStr, 1,
                 latest.viewCount(), latest.likeCount(), latest.collectCount(), latest.commentCount(),
                 "[]", suggestions, "单篇复盘:" + postId, uniqueKey);
     }
@@ -197,7 +213,7 @@ public class AnalyticsService {
     }
 
     private ContentPerformanceReviewRecord buildAggregatedReview(
-            long userId, String periodStart, String periodEnd,
+            long userId,String periodStart, String periodEnd,
             List<SocialPostRecord> posts, String uniqueKey) {
         int postCount = 0;
         long sumViews = 0, sumLikes = 0, sumCollects = 0, sumComments = 0;
@@ -212,7 +228,7 @@ public class AnalyticsService {
             }
         }
         if (postCount == 0) throw new IllegalArgumentException("NO_METRICS_IN_PERIOD");
-        return contentPerformanceReviewRepository.insert(userId, periodStart, periodEnd,
+        return contentPerformanceReviewRepository.insert(userId,null,periodStart, periodEnd,
                 postCount,
                 (int) (sumViews / postCount),
                 (int) (sumLikes / postCount),
@@ -233,6 +249,9 @@ public class AnalyticsService {
         }
      ContentStrategyRecord existing = contentStrategyRepository.findById(strategyId)
                 .orElseThrow(() -> new IllegalArgumentException("STRATEGY_NOT_FOUND"));
+        if (existing.userId() != userId) {
+            throw new IllegalArgumentException("STRATEGY_NOT_OWNED");
+        }
         validateWeightChanges(existing.strategyJson(), newStrategyJson);
         validateHealthSafetyPreserved(existing.strategyJson(), newStrategyJson);
         contentStrategyRepository.updateStrategyJson(strategyId, newStrategyJson);
@@ -261,6 +280,9 @@ public class AnalyticsService {
         long userId = resolveUserId(ilinkUserId);
         ContentStrategyRecord existing = contentStrategyRepository.findById(strategyId)
                 .orElseThrow(() -> new IllegalArgumentException("STRATEGY_NOT_FOUND"));
+        if (existing.userId() != userId) {
+            throw new IllegalArgumentException("STRATEGY_NOT_OWNED");
+        }
         contentStrategyRepository.updateStatus(strategyId, "ACTIVE");
         strategyChangeLogRepository.insert(strategyId, "status",
                 existing.status(), "ACTIVE",
@@ -284,11 +306,11 @@ public class AnalyticsService {
                 .replaceAll("https?://\\S+", "[URL]");
     }
 
-    static String hmacSha256(String input) {
+     String hmacSha256(String input) {
         try {
             Mac mac = Mac.getInstance("HmacSHA256");
             SecretKeySpec keySpec = new SecretKeySpec(
-                    HMAC_SECRET.getBytes(StandardCharsets.UTF_8), "HmacSHA256");
+                    hmacSecret.getBytes(StandardCharsets.UTF_8), "HmacSHA256");
             mac.init(keySpec);
             return bytesToHex(mac.doFinal(input.getBytes(StandardCharsets.UTF_8)));
         } catch (Exception e) {

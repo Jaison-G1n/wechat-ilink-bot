@@ -22,22 +22,23 @@ public class ContentPerformanceReviewRepository {
 
     private final NamedParameterJdbcTemplate jdbc;
 
-    public ContentPerformanceReviewRecord insert(long userId, String reviewPeriodStart,
+    public ContentPerformanceReviewRecord insert(long userId,  Long postId,String reviewPeriodStart,
             String reviewPeriodEnd, int totalPosts, int avgViews, int avgLikes,
             int avgCollects, int avgComments, String topTopicsJson,
             String improvementSuggestions, String reviewSummary, String uniqueKey) {
         return jdbc.queryForObject("""
-                INSERT INTO content_performance_review(user_id, review_period_start,
+                INSERT INTO content_performance_review(user_id,post_id, review_period_start,
                     review_period_end, total_posts, avg_views, avg_likes,
                     avg_collects, avg_comments, top_topics_json,
                     improvement_suggestions, review_summary, unique_key)
-                VALUES (:userId, :reviewPeriodStart, :reviewPeriodEnd,
+                VALUES (:userId, :postId,:reviewPeriodStart, :reviewPeriodEnd,
                     :totalPosts, :avgViews, :avgLikes,
                     :avgCollects, :avgComments, :topTopicsJson,
                     :improvementSuggestions, :reviewSummary, :uniqueKey)
                 RETURNING *
                 """, new MapSqlParameterSource()
                 .addValue("userId", userId)
+                .addValue("postId", postId)
                 .addValue("reviewPeriodStart", reviewPeriodStart)
                 .addValue("reviewPeriodEnd", reviewPeriodEnd)
                 .addValue("totalPosts", totalPosts)
@@ -74,6 +75,7 @@ public class ContentPerformanceReviewRepository {
     private ContentPerformanceReviewRecord mapRow(ResultSet rs, int rowNum) throws SQLException {
         return new ContentPerformanceReviewRecord(
                 rs.getLong("id"),
+                getLongOrNull(rs, "post_id"),
                 rs.getLong("user_id"),
                 rs.getString("review_period_start"),
                 rs.getString("review_period_end"),
@@ -94,5 +96,10 @@ public class ContentPerformanceReviewRepository {
         if (!StringUtils.hasText(value)) return null;
         if (value.contains("T")) return OffsetDateTime.parse(value);
         return LocalDateTime.parse(value, DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")).atOffset(ZoneOffset.UTC);
+    }
+
+    private Long getLongOrNull(ResultSet rs, String column) throws SQLException {
+        long val = rs.getLong(column);
+        return rs.wasNull() ? null : val;
     }
 }
