@@ -4,6 +4,7 @@ import com.example.ilinkbot.db.model.content.DailyContentPlanRecord;
 import com.example.ilinkbot.db.model.content.WeeklyPlanRecord;
 import com.example.ilinkbot.db.repository.content.DailyContentPlanRepository;
 import com.example.ilinkbot.db.repository.content.PublishDraftRepository;
+import com.example.ilinkbot.db.repository.content.PublishMediaRepository;
 import com.example.ilinkbot.db.repository.content.WeeklyPlanRepository;
 import com.example.ilinkbot.exception.ContentException;
 import com.example.ilinkbot.model.content.dto.DailyContentResult;
@@ -13,8 +14,8 @@ import com.example.ilinkbot.service.content.ContentGenerationService.AiParsedCon
 import com.example.ilinkbot.service.content.ContentGenerationService.GenerationResult;
 import com.example.ilinkbot.service.user.BotUserResolver;
 import java.util.List;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -22,14 +23,42 @@ import org.springframework.util.StringUtils;
 
 @Slf4j
 @Service
-@RequiredArgsConstructor
 public class DailyContentService {
 
     private final BotUserResolver userResolver;
     private final WeeklyPlanRepository weeklyPlanRepository;
     private final DailyContentPlanRepository dailyContentPlanRepository;
     private final PublishDraftRepository publishDraftRepository;
+    private final PublishMediaRepository publishMediaRepository;
     private final ContentGenerationService contentGenerationService;
+    private final DraftMediaGenerationService draftMediaGenerationService;
+
+    @Autowired
+    public DailyContentService(BotUserResolver userResolver,
+            WeeklyPlanRepository weeklyPlanRepository,
+            DailyContentPlanRepository dailyContentPlanRepository,
+            PublishDraftRepository publishDraftRepository,
+            PublishMediaRepository publishMediaRepository,
+            ContentGenerationService contentGenerationService,
+            DraftMediaGenerationService draftMediaGenerationService) {
+        this.userResolver = userResolver;
+        this.weeklyPlanRepository = weeklyPlanRepository;
+        this.dailyContentPlanRepository = dailyContentPlanRepository;
+        this.publishDraftRepository = publishDraftRepository;
+        this.publishMediaRepository = publishMediaRepository;
+        this.contentGenerationService = contentGenerationService;
+        this.draftMediaGenerationService = draftMediaGenerationService;
+    }
+
+    /** 兼容不需要自动生图的单元测试和旧调用方。 */
+    public DailyContentService(BotUserResolver userResolver,
+            WeeklyPlanRepository weeklyPlanRepository,
+            DailyContentPlanRepository dailyContentPlanRepository,
+            PublishDraftRepository publishDraftRepository,
+            ContentGenerationService contentGenerationService) {
+        this(userResolver, weeklyPlanRepository, dailyContentPlanRepository,
+                publishDraftRepository, null, contentGenerationService, null);
+    }
 
     @Transactional
     public DailyContentResult generateDailyContent(GenerateContentRequest request) {
@@ -127,6 +156,9 @@ public class DailyContentService {
         if (existing.isPresent()) {
             log.info("createDraftFromDailyContent idempotent hit userId={} draftId={}",
                     userId, existing.get().id());
+            if (draftMediaGenerationService != null) {
+                draftMediaGenerationService.queueAfterCommit(ilinkUserId, existing.get().id());
+            }
             return mapToDraftResult(existing.get());
         }
 
@@ -134,6 +166,10 @@ public class DailyContentService {
             var draftRecord = publishDraftRepository.insert(userId, dailyContentPlanId,
                     daily.contentTitle(), daily.contentBody(), daily.topicTagsJson(),
                     daily.coverCopy(), uniqueKey);
+            bindDailyMedia(draftRecord.id(), daily);
+            if (draftMediaGenerationService != null) {
+                draftMediaGenerationService.queueAfterCommit(ilinkUserId, draftRecord.id());
+            }
             log.info("createDraftFromDailyContent created draftId={} userId={}", draftRecord.id(), userId);
             return mapToDraftResult(draftRecord);
         } catch (DuplicateKeyException e) {
@@ -159,7 +195,7 @@ public class DailyContentService {
 
     private DraftResult mapToDraftResult(com.example.ilinkbot.db.model.content.PublishDraftRecord record) {
         List<com.example.ilinkbot.db.model.content.PublishMediaRecord> mediaRecords =
-                List.of(); // 新创建的草稿无媒体
+                publishMediaRepository.findByDraftId(record.id());
         List<com.example.ilinkbot.model.content.dto.DraftResult.DraftMediaItem> mediaItems = mediaRecords.stream()
                 .map(m -> new com.example.ilinkbot.model.content.dto.DraftResult.DraftMediaItem(
                         m.id(), m.mediaUrl(), m.imagePrompt(), m.mediaType(), m.sortOrder()))
@@ -171,6 +207,21 @@ public class DailyContentService {
                 record.validationResult(), record.publishedUrl(),
                 record.publishedAt() != null ? record.publishedAt().toString() : null,
                 mediaItems, record.createdAt().toString(), record.updatedAt().toString());
+    }
+
+    /** 将每日内容中已经生成的图片地址一并复制到发布草稿。 */
+    private void bindDailyMedia(long draftId, DailyContentPlanRecord daily) {
+        List<String> imageUrls = parseJsonArray(daily.imageUrlsJson());
+        if (imageUrls.isEmpty()) {
+            return;
+        }
+        List<String> prompts = parseJsonArray(daily.imagePromptJson());
+        for (int index = 0; index < imageUrls.size(); index++) {
+            String prompt = index < prompts.size() ? prompts.get(index) : "";
+            publishMediaRepository.insert(draftId, imageUrls.get(index), prompt, "IMAGE", index);
+        }
+        log.info("createDraftFromDailyContent media bound draftId={} mediaCount={}",
+                draftId, imageUrls.size());
     }
 
     private List<String> parseJsonArray(String json) {

@@ -5,11 +5,14 @@ import com.example.ilinkbot.model.content.dto.DailyContentRequestDTO;
 import com.example.ilinkbot.model.content.dto.DailyContentResult;
 import com.example.ilinkbot.model.content.dto.DraftApproveRequest;
 import com.example.ilinkbot.model.content.dto.DraftEditRequest;
+import com.example.ilinkbot.model.content.dto.DraftMediaBindRequest;
+import com.example.ilinkbot.model.content.dto.DraftMediaGenerationResult;
 import com.example.ilinkbot.model.content.dto.DraftRegenerateRequest;
 import com.example.ilinkbot.model.content.dto.DraftResult;
 import com.example.ilinkbot.model.content.dto.GeneratePlanRequestDTO;
 import com.example.ilinkbot.model.content.dto.WeeklyPlanResult;
 import com.example.ilinkbot.service.content.DailyContentService;
+import com.example.ilinkbot.service.content.DraftMediaGenerationService;
 import com.example.ilinkbot.service.content.PublishDraftService;
 import com.example.ilinkbot.service.content.WeeklyPlanningService;
 import jakarta.validation.Valid;
@@ -31,13 +34,16 @@ public class ContentController {
 
     private final WeeklyPlanningService weeklyPlanningService;
     private final DailyContentService dailyContentService;
+    private final DraftMediaGenerationService draftMediaGenerationService;
     private final PublishDraftService publishDraftService;
 
     public ContentController(WeeklyPlanningService weeklyPlanningService,
             DailyContentService dailyContentService,
+            DraftMediaGenerationService draftMediaGenerationService,
             PublishDraftService publishDraftService) {
         this.weeklyPlanningService = weeklyPlanningService;
         this.dailyContentService = dailyContentService;
+        this.draftMediaGenerationService = draftMediaGenerationService;
         this.publishDraftService = publishDraftService;
     }
 
@@ -116,6 +122,31 @@ public class ContentController {
         DraftResult result = publishDraftService.getDraft(ilinkUserId, id);
         if (!result.success()) {
             return ResultDTO.failure(result.errorMessage() != null ? result.errorMessage() : "draft not found");
+        }
+        return ResultDTO.success(result);
+    }
+
+    /** 手动重试草稿图片生成；正常创建草稿后会自动排队。 */
+    @PostMapping("/publish-drafts/{draftId}/generate-media")
+    public ResultDTO<DraftMediaGenerationResult> generateDraftMedia(
+            @RequestHeader("X-Bot-User-Id") @NotBlank String ilinkUserId,
+            @PathVariable long draftId) {
+        DraftMediaGenerationResult result = draftMediaGenerationService.queue(ilinkUserId, draftId);
+        if (!result.success()) {
+            return ResultDTO.failure(result.errorMessage() != null ? result.errorMessage() : "media generation failed");
+        }
+        return ResultDTO.success(result);
+    }
+
+    /** 将图片生成服务返回的地址绑定到草稿，保留当前审核状态不变。 */
+    @PostMapping("/publish-drafts/{id}/media")
+    public ResultDTO<DraftResult> bindDraftMedia(
+            @RequestHeader("X-Bot-User-Id") @NotBlank String ilinkUserId,
+            @PathVariable long id,
+            @Valid @RequestBody DraftMediaBindRequest request) {
+        DraftResult result = publishDraftService.bindDraftMedia(ilinkUserId, id, request);
+        if (!result.success()) {
+            return ResultDTO.failure(result.errorMessage() != null ? result.errorMessage() : "media bind failed");
         }
         return ResultDTO.success(result);
     }

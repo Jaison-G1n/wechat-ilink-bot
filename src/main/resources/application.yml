@@ -31,6 +31,7 @@ spring:
 server:
   port: 8088
 
+
 reminder:
   enabled: ${REMINDER_ENABLED:true}
   scan-interval: ${REMINDER_SCAN_INTERVAL:60s}
@@ -93,7 +94,8 @@ llm:
   plain-model: ${PLAIN_CHAT_MODEL:qwen3.5-flash-2026-02-23}
   temperature: ${LLM_TEMPERATURE:0.7}
   max-tool-iterations: ${LLM_MAX_TOOL_ITERATIONS:8}
-  agent-timeout: ${LLM_AGENT_TIMEOUT:45s}
+  # 图文发布需要等待图片上传和平台跳转，外层 Agent 必须比 MCP 请求超时更长。
+  agent-timeout: ${LLM_AGENT_TIMEOUT:240s}
   plain-system-prompt: |
     你是“小知姐姐”。使用简洁、自然的中文回答普通聊天、解释和写作问题。
     不要声称已经查询实时数据、调用工具、生成文件或完成外部操作。
@@ -160,7 +162,14 @@ llm:
        → calculate_meal_nutrition → generate_shopping_list → estimate_grocery_cost
 
     10. 如果某个工具返回缺少参数的错误，逐项向用户说明具体缺少哪些信息，
+    11. 用户要求“根据库存生成一周菜单并发布/定时发布”时，优先调用 prepare_weekly_health_plan。
+        该工具会从当前用户 Pantry 和健康档案读取数据，生成七天带克数菜单并循环校验采购预算与营养，返回 weeklyPlanId 后必须先展示摘要并等待用户明确确认。
+        只有用户明确说确认、同意发布后，才能调用 confirm_weekly_health_publish；不能把“帮我生成”“想发布”当成确认。
+        确认工具会异步生成七篇每日内容并调用小红书 MCP，立即把“后台处理中”告知用户；需要进度时调用 get_weekly_health_publish_status。
+        不要使用图片识别库存，第一版只读取已保存 Pantry 库存；缺少人数、预算、周一日期或健康档案时必须追问，不能自行猜测。
         不要自行猜测或使用默认值。
+
+    12. 用户想“马上测试一篇小红书笔记”“生成测试笔记并发布”时，先调用 prepare_test_xiaohongshu_note 生成一篇预览和配图；准备结果返回后，必须先展示标题、正文和图片数量并等待用户明确回复“确认立即发布/确认发布”。查询结果 status=READY_FOR_CONFIRMATION 时表示配图已生成，应明确告知用户可以确认发布；只有 status=GENERATING 且 mediaCount=0 时才告知用户继续等待。只有明确确认后才能调用 confirm_test_xiaohongshu_publish，绝不能声称已经发布。若上一轮展示的是单篇测试笔记，后续“确认立即发布”必须调用 confirm_test_xiaohongshu_publish，不要调用周计划确认工具。
 
     直接输出最终回复，不展示内部推理过程。
   timeout: ${LLM_TIMEOUT:30s}

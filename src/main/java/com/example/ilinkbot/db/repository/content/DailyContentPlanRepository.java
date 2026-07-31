@@ -95,6 +95,22 @@ public class DailyContentPlanRepository {
                 """, Map.of("id", id, "status", status));
     }
 
+    /** 保存已经落盘的图片相对路径，便于后续重新创建草稿时复用媒体。 */
+    public int updateImageUrls(long id, String imageUrlsJson) {
+        return jdbc.update("""
+                UPDATE daily_content_plan SET image_urls_json=:imageUrlsJson,
+                    updated_at=CURRENT_TIMESTAMP WHERE id=:id
+                """, Map.of("id", id, "imageUrlsJson", imageUrlsJson));
+    }
+
+    /** 单篇联调流程只保留一张配图，避免等待完整的多图生成队列。 */
+    public int updateImagePrompts(long id, String imagePromptJson) {
+        return jdbc.update("""
+                UPDATE daily_content_plan SET image_prompt_json=:imagePromptJson,
+                    updated_at=CURRENT_TIMESTAMP WHERE id=:id
+                """, Map.of("id", id, "imagePromptJson", imagePromptJson));
+    }
+
     private DailyContentPlanRecord mapRow(ResultSet rs, int rowNum) throws SQLException {
         return new DailyContentPlanRecord(
                 rs.getLong("id"),
