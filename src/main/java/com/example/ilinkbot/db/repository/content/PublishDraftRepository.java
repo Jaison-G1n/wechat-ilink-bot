@@ -57,6 +57,18 @@ public class PublishDraftRepository {
                 """, Map.of("userId", userId), this::mapRow);
     }
 
+    /** 查询最近一篇由单篇测试流程创建的草稿，供确认消息省略 draftId 时使用。 */
+    public Optional<PublishDraftRecord> findLatestSingleTestByUserId(long userId) {
+        return jdbc.query("""
+                SELECT d.* FROM publish_draft d
+                JOIN daily_content_plan c ON d.daily_content_plan_id = c.id
+                JOIN weekly_plan w ON c.weekly_plan_id = w.id
+                WHERE d.user_id=:userId AND w.user_id=:userId
+                  AND w.unique_key LIKE 'single_test_note_%'
+                ORDER BY d.created_at DESC LIMIT 1
+                """, Map.of("userId", userId), this::mapRow).stream().findFirst();
+    }
+
     public List<PublishDraftRecord> findByStatus(long userId, String status) {
         return jdbc.query("""
                 SELECT * FROM publish_draft WHERE user_id=:userId AND status=:status ORDER BY created_at DESC

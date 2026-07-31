@@ -9,6 +9,7 @@ import com.example.ilinkbot.db.repository.content.PublishMediaRepository;
 import com.example.ilinkbot.exception.ContentException;
 import com.example.ilinkbot.model.content.dto.DraftApproveRequest;
 import com.example.ilinkbot.model.content.dto.DraftEditRequest;
+import com.example.ilinkbot.model.content.dto.DraftMediaBindRequest;
 import com.example.ilinkbot.model.content.dto.DraftRegenerateRequest;
 import com.example.ilinkbot.model.content.dto.DraftResult;
 import com.example.ilinkbot.model.content.dto.DraftResult.DraftMediaItem;
@@ -386,6 +387,105 @@ public class PublishDraftService {
                         "publish draft not found id=" + draftId));
         log.warn("markPublishFailed draftId={} reason={}", draftId, reason);
         return mapToResult(updated, List.of("publish failed: " + reason));
+    }
+
+    /**
+     * 将生图服务返回的图片地址写入草稿媒体表。
+     *
+     * <p>该操作只替换媒体，不改变草稿审核状态；这样图片可以在审核前或审核后绑定，
+     * 但 MCP 发布仍然只允许 APPROVED、WAITING_USER_PUBLISH 或重试状态。</p>
+     */
+    @Transactional
+    public DraftResult bindDraftMedia(String ilinkUserId, long draftId, DraftMediaBindRequest request) {
+        if (request == null || request.mediaUrls() == null || request.mediaUrls().isEmpty()) {
+            return DraftResult.failure("MEDIA_REQUIRED", "at least one media URL is required");
+        }
+        long userId = resolveUserId(ilinkUserId);
+        PublishDraftRecord draft = findOwnedDraftOrThrow(draftId, userId);
+        DraftStatus current = DraftStatus.valueOf(draft.status());
+        if (validationService.isTerminalStatus(current)) {
+            return DraftResult.failure("DRAFT_TERMINAL", "cannot bind media to " + current + " draft");
+        }
+
+        List<String> prompts = request.imagePrompts() == null ? List.of() : request.imagePrompts();
+        publishMediaRepository.deleteByDraftId(draftId);
+        for (int index = 0; index < request.mediaUrls().size(); index++) {
+            String prompt = index < prompts.size() && prompts.get(index) != null
+                    ? prompts.get(index) : "";
+            publishMediaRepository.insert(draftId, request.mediaUrls().get(index), prompt, "IMAGE", index);
+        }
+        log.info("bindDraftMedia completed draftId={} userId={} mediaCount={} status={}",
+                draftId, userId, request.mediaUrls().size(), current);
+        return mapToResult(
+                publishDraftRepository.findById(draftId)
+                        .orElseThrow(() -> new ContentException("DRAFT_NOT_FOUND",
+                                "publish draft not found id=" + draftId)),
+                List.of());
+    }
+
+    /** MCP 已经完成外部发布后，允许 APPROVED 草稿直接进入 PUBLISHED。 */
+    /** 记录自动生图失败原因，保留 GENERATING 状态以便用户修复配置后重试。 */
+    @Transactional
+    public DraftResult recordMediaGenerationFailure(String ilinkUserId, long draftId, String reason) {
+        long userId = resolveUserId(ilinkUserId);
+        PublishDraftRecord draft = findOwnedDraftOrThrow(draftId, userId);
+        DraftStatus current = DraftStatus.valueOf(draft.status());
+        if (validationService.isTerminalStatus(current)) {
+            return mapToResult(draft, List.of());
+        }
+        publishDraftRepository.updateValidationResult(
+                draftId, current.name(), StringUtils.hasText(reason) ? reason : "image generation failed");
+        PublishDraftRecord updated = findOwnedDraftOrThrow(draftId, userId);
+        log.warn("recordMediaGenerationFailure draftId={} userId={} status={}", draftId, userId, current);
+        return mapToResult(updated, List.of("image generation failed"));
+    }
+
+    @Transactional
+    public DraftResult markPublishedByMcp(long draftId, String publishedUrl, String mcpResult) {
+        PublishDraftRecord draft = publishDraftRepository.findById(draftId)
+                .orElseThrow(() -> new ContentException("DRAFT_NOT_FOUND", "publish draft not found id=" + draftId));
+        DraftStatus current = DraftStatus.valueOf(draft.status());
+        if (current == DraftStatus.PUBLISHED) {
+            return mapToResult(draft, List.of());
+        }
+        if (current != DraftStatus.APPROVED && current != DraftStatus.PUBLISH_FAILED
+                && current != DraftStatus.WAITING_USER_PUBLISH) {
+            throw new ContentException("INVALID_STATUS_TRANSITION",
+                    "cannot mark MCP published from " + current);
+        }
+        // MCP 当前版本不一定返回帖子 URL，保存可审计的返回文本，同时允许 published_url 为空。
+        publishDraftRepository.updatePublished(draftId, DraftStatus.PUBLISHED.name(),
+                StringUtils.hasText(publishedUrl) ? publishedUrl : null,
+                java.time.OffsetDateTime.now().toString());
+        if (StringUtils.hasText(mcpResult)) {
+            publishDraftRepository.updateValidationResult(draftId, DraftStatus.PUBLISHED.name(), mcpResult);
+        }
+        PublishDraftRecord updated = publishDraftRepository.findById(draftId)
+                .orElseThrow(() -> new ContentException("DRAFT_NOT_FOUND", "publish draft not found id=" + draftId));
+        log.info("markPublishedByMcp draftId={} urlPresent={}", draftId, StringUtils.hasText(publishedUrl));
+        return mapToResult(updated, List.of());
+    }
+
+    /** MCP 调用失败时记录失败状态，允许用户后续重新审核或重试。 */
+    @Transactional
+    public DraftResult markPublishedByMcpFailure(long draftId, String reason) {
+        PublishDraftRecord draft = publishDraftRepository.findById(draftId)
+                .orElseThrow(() -> new ContentException("DRAFT_NOT_FOUND", "publish draft not found id=" + draftId));
+        DraftStatus current = DraftStatus.valueOf(draft.status());
+        if (current == DraftStatus.PUBLISHED) {
+            return mapToResult(draft, List.of());
+        }
+        if (current != DraftStatus.APPROVED && current != DraftStatus.PUBLISH_FAILED
+                && current != DraftStatus.WAITING_USER_PUBLISH) {
+            throw new ContentException("INVALID_STATUS_TRANSITION",
+                    "cannot mark MCP publish failed from " + current);
+        }
+        publishDraftRepository.updateValidationResult(draftId, DraftStatus.PUBLISH_FAILED.name(),
+                StringUtils.hasText(reason) ? reason : "MCP publish failed");
+        PublishDraftRecord updated = publishDraftRepository.findById(draftId)
+                .orElseThrow(() -> new ContentException("DRAFT_NOT_FOUND", "publish draft not found id=" + draftId));
+        log.warn("markPublishedByMcpFailure draftId={}", draftId);
+        return mapToResult(updated, List.of("MCP publish failed"));
     }
 
     @Transactional(readOnly = true)

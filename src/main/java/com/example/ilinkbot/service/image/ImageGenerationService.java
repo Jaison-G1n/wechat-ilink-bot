@@ -25,6 +25,7 @@ import javax.imageio.stream.ImageInputStream;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.util.StringUtils;
 
 @Slf4j
 @Service
@@ -44,6 +45,8 @@ public class ImageGenerationService {
     static final String ERROR_DOWNLOAD_FAILED = "GENERATED_IMAGE_DOWNLOAD_FAILED";
     static final String ERROR_TOO_LARGE = "GENERATED_IMAGE_TOO_LARGE";
     static final String ERROR_INVALID_IMAGE = "GENERATED_IMAGE_INVALID_IMAGE";
+    static final String ERROR_SERVICE_DISABLED = "IMAGE_GENERATION_DISABLED";
+    static final String ERROR_PROMPT_REQUIRED = "IMAGE_GENERATION_PROMPT_REQUIRED";
 
     private final ImageGenerationModelClient imageGenerationModelClient;
 
@@ -87,22 +90,45 @@ public class ImageGenerationService {
         }
     }
 
-    private void doGenerateAndSend(String userId, String prompt, String requestedSize) {
+    /**
+     * 只调用生图模型并下载结果，不发送微信消息。
+     * <p>草稿图片自动生成流程需要拿到图片字节后保存到本地媒体存储，
+     * 因此不能复用 {@link #generateAndSend(String, String, String)} 的发送逻辑。</p>
+     */
+    public GeneratedImageResult generateImage(String prompt, String requestedSize) {
         long start = System.currentTimeMillis();
+        if (!properties.isEnabled()) {
+            return GeneratedImageResult.failure(ERROR_SERVICE_DISABLED, "image generation is disabled");
+        }
+        if (!StringUtils.hasText(prompt)) {
+            return GeneratedImageResult.failure(ERROR_PROMPT_REQUIRED, "image prompt is required");
+        }
+
         ImageGenerationSubmitResult submit = imageGenerationModelClient.submit(prompt, requestedSize, properties);
-        if (!submit.success()) {
-            wechatImageSendService.sendText(userId, mapFailureMessage(submit.errorCode()));
-            return;
+        if (submit == null || !submit.success()) {
+            return GeneratedImageResult.failure(
+                    submit == null ? ImageGenerationModelClient.ERROR_INVALID_RESPONSE : submit.errorCode(),
+                    submit == null ? "image generation submit returned empty result" : submit.errorMessage());
         }
 
         ImageGenerationTaskResult task = imageGenerationModelClient.waitForCompletion(submit.taskId(), properties);
-        if (!task.success() || task.imageUrls().isEmpty()) {
-            wechatImageSendService.sendText(userId, mapFailureMessage(task.errorCode()));
-            return;
+        if (task == null || !task.success() || task.imageUrls() == null || task.imageUrls().isEmpty()) {
+            return GeneratedImageResult.failure(
+                    task == null ? ImageGenerationModelClient.ERROR_INVALID_RESPONSE : task.errorCode(),
+                    task == null ? "image generation task returned empty result" : task.errorMessage());
         }
 
-        String imageUrl = task.imageUrls().getFirst();
-        GeneratedImageResult imageResult = downloadGeneratedImage(imageUrl, properties);
+        GeneratedImageResult imageResult = downloadGeneratedImage(task.imageUrls().getFirst(), properties);
+        if (imageResult.success()) {
+            log.info("image generation download completed model={} taskId={} elapsedMs={}",
+                    properties.getModel(), submit.taskId(), System.currentTimeMillis() - start);
+        }
+        return imageResult;
+    }
+
+    private void doGenerateAndSend(String userId, String prompt, String requestedSize) {
+        long start = System.currentTimeMillis();
+        GeneratedImageResult imageResult = generateImage(prompt, requestedSize);
         if (!imageResult.success()) {
             wechatImageSendService.sendText(userId, mapFailureMessage(imageResult.errorCode()));
             return;
@@ -117,7 +143,7 @@ public class ImageGenerationService {
             return;
         }
 
-        log.info("Image generation flow completed userId={} taskId={} elapsedMs={}", userId, submit.taskId(), System.currentTimeMillis() - start);
+        log.info("Image generation flow completed userId={} elapsedMs={}", userId, System.currentTimeMillis() - start);
     }
 
     private String mapFailureMessage(String errorCode) {

@@ -15,6 +15,8 @@ import com.example.ilinkbot.tools.health.RecipeTool;
 import com.example.ilinkbot.tools.health.ReminderTool;
 import com.example.ilinkbot.tools.WeatherTool;
 import com.example.ilinkbot.tools.health.WorkoutPlanTool;
+import com.example.ilinkbot.tools.blogger.WeeklyHealthPublishingTool;
+import com.example.ilinkbot.tools.blogger.SingleNotePublishingTool;
 import java.lang.reflect.Method;
 import java.lang.reflect.RecordComponent;
 import java.util.ArrayList;
@@ -31,7 +33,8 @@ class ToolRegistrationContractTests {
             WeatherTool.class, DateTool.class, ReminderTool.class, HealthProfileTool.class,
             EnergyInTool.class, PantryTool.class, RecipeTool.class, GroceryTool.class,
             NutritionTool.class, EnergyOutTool.class, WorkoutPlanTool.class,
-            ActivityRecordTool.class, ExerciseSummaryTool.class);
+            ActivityRecordTool.class, ExerciseSummaryTool.class, WeeklyHealthPublishingTool.class,
+            SingleNotePublishingTool.class);
 
     @Test
     void centralAgentRegistersEveryExpectedToolExactlyOnce() {
@@ -55,7 +58,7 @@ class ToolRegistrationContractTests {
                 assertThat(names.add(tool.name())).as("duplicate @Tool name %s", tool.name()).isTrue();
             }
         }
-        assertThat(names).hasSizeGreaterThanOrEqualTo(15);
+        assertThat(names).hasSizeGreaterThanOrEqualTo(18);
     }
 
     @Test

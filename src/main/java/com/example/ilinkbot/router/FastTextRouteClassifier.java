@@ -21,7 +21,18 @@ public class FastTextRouteClassifier {
     }
 
     private boolean isExplicitToolRequest(String text) {
-        return containsAny(text, "天气", "气温", "温度", "下雨", "降温", "空气质量")
+        if (containsAny(text, "测试笔记", "单篇笔记", "测试发布")
+                || (containsAny(text, "测试") && containsAny(text, "发", "发布", "笔记"))
+                || (containsAny(text, "笔记", "小红书") && containsAny(text, "发", "发布"))) {
+            return true;
+        }
+        if ((containsAny(text, "一周", "周计划")
+                && containsAny(text, "菜单", "菜谱", "发布", "小红书"))) {
+            return true;
+        }
+        return containsAny(text, "一周菜单", "一周菜谱", "周计划", "小红书", "定时发布", "确认", "同意发布", "取消周计划", "周计划状态",
+                "测试笔记", "单篇笔记", "测试发布", "立即发布")
+                || containsAny(text, "天气", "气温", "温度", "下雨", "降温", "空气质量")
                 || containsAny(text, "今天几号", "现在几点", "当前时间", "星期几", "周几", "日期计算", "节假日")
                 || containsAny(text, "提醒", "闹钟", "定时")
                 || containsAny(text, "健康档案", "我的身高", "我的体重", "修改体重", "更新身高", "健康目标")
