@@ -96,6 +96,22 @@ public class ContentGenerationService {
             com.alibaba.fastjson2.JSONObject root = com.alibaba.fastjson2.JSON.parseObject(weekly.dietPlanJson());
             com.alibaba.fastjson2.JSONArray days = root == null ? null : root.getJSONArray("days");
             if (days == null) {
+                // SingleNotePublishingService creates a temporary one-day plan whose
+                // only content source is testTopic. Keep that test workflow compatible
+                // without weakening validation for ordinary weekly plans.
+                String testTopic = root == null ? null : root.getString("testTopic");
+                if (StringUtils.hasText(testTopic) && offset == 0) {
+                    com.alibaba.fastjson2.JSONObject menu = new com.alibaba.fastjson2.JSONObject();
+                    com.alibaba.fastjson2.JSONArray dishes = new com.alibaba.fastjson2.JSONArray();
+                    com.alibaba.fastjson2.JSONObject dish = new com.alibaba.fastjson2.JSONObject();
+                    dish.put("name", testTopic.trim());
+                    dish.put("type", "测试主题");
+                    dish.put("ingredients", new com.alibaba.fastjson2.JSONArray());
+                    dishes.add(dish);
+                    menu.put("date", planDate);
+                    menu.put("menu", dishes);
+                    return new DailyMenuContext(date, 1, menu.toJSONString());
+                }
                 throw new ContentException("DAILY_MENU_NOT_FOUND", "weekly diet plan has no days");
             }
             for (int index = 0; index < days.size(); index++) {
