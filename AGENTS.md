@@ -30,7 +30,7 @@ com.example.ilinkbot
 ├── intent/                      # Intent detectors (semantic text, voice, audio, image)
 ├── handler/                     # Message handlers (voice, image, file)
 ├── service/                     # chat, recipe, health, weather, content, publish, workflow, ...
-├── controller/                  # REST: ContentController, BloggerWorkflowController, PublishSessionController
+├── controller/                  # REST: ContentController, BloggerWorkflowController
 ├── model/                       # DTOs/records
 ├── client/                      # External API clients (QWeather, Tianapi, vision, audio, TTS, image gen)
 ├── db/                          # Persistence services, JPA repositories
@@ -81,7 +81,7 @@ com.example.ilinkbot
 
 - **Temporary SQLite DB** — `@DynamicPropertySource` overrides `spring.datasource.url` to a temp file
 - **No real external calls** — mock services, fixed results (no model, weather, nutrition, WeChat)
-- **Context smoke test** — `ApplicationContextSmokeTests` verifies all key beans including `BloggerPublishingWorkflowService`
+- **Context smoke test** — `ApplicationContextSmokeTests` verifies all key beans including `XiaohongshuMcpPublishService`
 - **Tool contract tests** — `ToolRegistrationContractTests` validates names (≥15 unique), descriptions, no userId fields, full central registration
 - **DB migration tests** — `HealthDatabaseMigrationTests` runs Flyway from empty DB and from V8 copy; checks tables, indexes, FK constraints
 - **Tool delegation tests** — `HealthToolDelegationTests` uses `MethodToolCallbackProvider` for real `ToolCallback` invocation with `ToolContext`
@@ -107,7 +107,7 @@ com.example.ilinkbot
 - Run `.\mvnw.cmd clean test` before opening a PR. Tests use temp databases and no network.
 - Health formula details, unit rules, and migration history are documented in `docs/health-tools-integration.md`.
 - Spring AI agent architecture is documented in `docs/spring-ai-agent-architecture.md`.
-- Content/blogger module design contract is in `content_contract.md` (services: `WeeklyPlanningService`, `DailyContentService`, `PublishDraftService`, `ContentValidationService`; controllers: `ContentController`, `BloggerWorkflowController`, `PublishSessionController`).
+- Content/blogger module design contract is in `content_contract.md` (services: `WeeklyPlanningService`, `DailyContentService`, `PublishDraftService`, `ContentValidationService`, `XiaohongshuMcpPublishService`; controllers: `ContentController`, `BloggerWorkflowController`).
 
 ## Required coding conventions (new features)
 

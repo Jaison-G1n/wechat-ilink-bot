@@ -14,7 +14,7 @@ import com.example.ilinkbot.service.recipe.RecipeChatService;
 import com.example.ilinkbot.service.video.SubtitleVideoService;
 import com.example.ilinkbot.service.voice.VoiceReplyService;
 import com.example.ilinkbot.service.reminder.ReminderDispatchService;
-import com.example.ilinkbot.service.workflow.BloggerPublishingWorkflowService;
+import com.example.ilinkbot.service.blogger.XiaohongshuMcpPublishService;
 import com.example.ilinkbot.service.chat.AgentLoopGuard;
 import com.example.ilinkbot.scheduler.ReminderPushScheduler;
 import java.nio.file.Files;
@@ -66,7 +66,7 @@ class ApplicationContextSmokeTests {
         assertThat(context.getBean(ReminderPushScheduler.class)).isNotNull();
         assertThat(context.getBean("reminderTaskScheduler")).isNotNull();
         assertThat(context.getBean(AgentLoopGuard.class)).isNotNull();
-        assertThat(context.getBean(BloggerPublishingWorkflowService.class)).isNotNull();
+        assertThat(context.getBean(XiaohongshuMcpPublishService.class)).isNotNull();
         assertThat(context.getBean(BloggerWorkflowController.class)).isNotNull();
     }
 
