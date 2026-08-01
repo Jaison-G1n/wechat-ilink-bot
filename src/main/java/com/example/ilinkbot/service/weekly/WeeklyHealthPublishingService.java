@@ -53,6 +53,7 @@ import java.time.format.DateTimeParseException;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Locale;
@@ -192,7 +193,10 @@ public class WeeklyHealthPublishingService {
         List<String> warnings = new ArrayList<>();
         for (int attempt = 0; attempt < MAX_MENU_ATTEMPTS; attempt++) {
             List<WeeklyDayPlan> candidates = new ArrayList<>();
-            Set<String> excluded = Set.of();
+            // Keep every dish generated earlier in this week. Replacing this set after
+            // each day only excluded yesterday's menu, so Day 1/3/5 and Day 2/4/6
+            // could be generated as the same two menus in a loop.
+            Set<String> excluded = new LinkedHashSet<>();
             for (int day = 0; day < DAYS; day++) {
                 UserRecipeRequest request = recipeRequest(peopleCount, budget, dietaryRestrictions,
                         energy.targetIntakeKcal(), excluded);
@@ -202,7 +206,10 @@ public class WeeklyHealthPublishingService {
                 }
                 candidates.add(new WeeklyDayPlan(start.plusDays(day), recipe.menu(),
                         nutrition(recipe, peopleCount), null));
-                excluded = recipe.menu().stream().map(MenuItem::getName).collect(java.util.stream.Collectors.toSet());
+                recipe.menu().stream()
+                        .map(MenuItem::getName)
+                        .filter(StringUtils::hasText)
+                        .forEach(excluded::add);
             }
             List<Ingredient> required = candidates.stream().flatMap(day -> day.menu().stream())
                     .flatMap(item -> item.getIngredients().stream())

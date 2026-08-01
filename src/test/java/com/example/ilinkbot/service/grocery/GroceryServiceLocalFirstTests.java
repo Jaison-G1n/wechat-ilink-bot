@@ -50,4 +50,35 @@ class GroceryServiceLocalFirstTests {
         assertThat(byCount.estimatedTotal()).isEqualByComparingTo("4.00");
         verifyNoInteractions(estimator);
     }
+
+    @Test
+    void deductsLiquidInventoryAcrossLiterAndMilliliter() {
+        GroceryPriceEstimator estimator = mock(GroceryPriceEstimator.class);
+        GroceryService service = new GroceryService(new LocalGroceryPriceCatalog(), estimator);
+
+        var shopping = service.generateShoppingList(
+                List.of(new Ingredient("牛奶", new BigDecimal("1500"), "ml")),
+                List.of(new Ingredient("牛奶", BigDecimal.ONE, "L")));
+
+        assertThat(shopping.success()).isTrue();
+        assertThat(shopping.shoppingItems()).singleElement().satisfies(item -> {
+            assertThat(item.name()).isEqualTo("牛奶");
+            assertThat(item.quantity()).isEqualByComparingTo("500");
+            assertThat(item.unit()).isEqualTo("ml");
+        });
+    }
+
+    @Test
+    void acceptsCookingOilStoredInMilliliters() {
+        GroceryPriceEstimator estimator = mock(GroceryPriceEstimator.class);
+        GroceryService service = new GroceryService(new LocalGroceryPriceCatalog(), estimator);
+
+        var shopping = service.generateShoppingList(
+                List.of(new Ingredient("食用油", new BigDecimal("20"), "ml")),
+                List.of(new Ingredient("食用油", new BigDecimal("500"), "ml")));
+
+        assertThat(shopping.success()).isTrue();
+        assertThat(shopping.shoppingItems()).isEmpty();
+        assertThat(shopping.warnings()).anyMatch(value -> value.contains("基础调味品"));
+    }
 }

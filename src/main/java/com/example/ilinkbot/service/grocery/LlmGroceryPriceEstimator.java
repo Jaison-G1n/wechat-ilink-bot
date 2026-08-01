@@ -44,13 +44,14 @@ public class LlmGroceryPriceEstimator implements GroceryPriceEstimator {
         }
         long startedAt = System.nanoTime();
         try {
-            String expectedBaseUnit = isCountUnit(requestedUnit) ? "个" : "千克";
+            String expectedBaseUnit = expectedBaseUnit(requestedUnit);
             log.info("流程=采购工具 步骤=请求模型估算单价 模型={} 食材={} 采购单位={} 目标计价单位={}",
                     properties.getModel(), ingredientName, requestedUnit, expectedBaseUnit);
             ModelPriceResponse response = priceChatClient.prompt()
                     .user("食材名称：" + ingredientName
                             + "\n采购单位：" + requestedUnit
-                            + "\n请将单价统一换算为：元/" + expectedBaseUnit)
+                            + "\n请将单价统一换算为：元/" + expectedBaseUnit
+                            + "\n液体食材必须按体积估价：baseUnit 使用“升”，不能把毫升当作克。")
                     .call()
                     .entity(ModelPriceResponse.class);
 
@@ -88,8 +89,7 @@ public class LlmGroceryPriceEstimator implements GroceryPriceEstimator {
         if (conversion == null) {
             return Optional.empty();
         }
-        boolean requestedCount = isCountUnit(requestedUnit);
-        if (requestedCount != conversion.countUnit()) {
+        if (requestedUnitType(requestedUnit) != conversion.unitType()) {
             return Optional.empty();
         }
         String confidence = "MEDIUM".equalsIgnoreCase(response.confidence()) ? "MEDIUM" : "LOW";
@@ -105,13 +105,34 @@ public class LlmGroceryPriceEstimator implements GroceryPriceEstimator {
     private static UnitConversion unitConversion(String rawUnit) {
         String unit = normalizeRawUnit(rawUnit);
         return switch (unit) {
-            case "千克", "公斤", "kg" -> new UnitConversion("千克", BigDecimal.ONE, false);
-            case "斤", "500克", "500g" -> new UnitConversion("千克", new BigDecimal("2"), false);
-            case "100克", "100g" -> new UnitConversion("千克", new BigDecimal("10"), false);
-            case "克", "g" -> new UnitConversion("千克", new BigDecimal("1000"), false);
-            case "个", "只", "枚", "颗" -> new UnitConversion("个", BigDecimal.ONE, true);
+            case "千克", "公斤", "kg" -> new UnitConversion("千克", BigDecimal.ONE, UnitType.MASS);
+            case "斤", "500克", "500g" -> new UnitConversion("千克", new BigDecimal("2"), UnitType.MASS);
+            case "100克", "100g" -> new UnitConversion("千克", new BigDecimal("10"), UnitType.MASS);
+            case "克", "g" -> new UnitConversion("千克", new BigDecimal("1000"), UnitType.MASS);
+            case "升", "l" -> new UnitConversion("升", BigDecimal.ONE, UnitType.VOLUME);
+            case "毫升", "ml" -> new UnitConversion("升", new BigDecimal("1000"), UnitType.VOLUME);
+            case "100毫升", "100ml" -> new UnitConversion("升", new BigDecimal("10"), UnitType.VOLUME);
+            case "个", "只", "枚", "颗" -> new UnitConversion("个", BigDecimal.ONE, UnitType.COUNT);
             default -> null;
         };
+    }
+
+    private static String expectedBaseUnit(String requestedUnit) {
+        return switch (requestedUnitType(requestedUnit)) {
+            case COUNT -> "个";
+            case VOLUME -> "升";
+            case MASS -> "千克";
+        };
+    }
+
+    private static UnitType requestedUnitType(String unit) {
+        if (isCountUnit(unit)) return UnitType.COUNT;
+        String normalized = unit == null ? "" : unit.trim().toLowerCase(Locale.ROOT);
+        if ("ml".equals(normalized) || "毫升".equals(normalized)
+                || "l".equals(normalized) || "升".equals(normalized)) {
+            return UnitType.VOLUME;
+        }
+        return UnitType.MASS;
     }
 
     /** 去掉“元/”“每”等计价修饰，只保留单位主体。 */
@@ -142,6 +163,7 @@ public class LlmGroceryPriceEstimator implements GroceryPriceEstimator {
     public record ModelPriceResponse(BigDecimal unitPrice, String baseUnit, String confidence) {
     }
 
-    private record UnitConversion(String standardUnit, BigDecimal priceMultiplier, boolean countUnit) {
-    }
+    private enum UnitType { MASS, VOLUME, COUNT }
+
+    private record UnitConversion(String standardUnit, BigDecimal priceMultiplier, UnitType unitType) {}
 }

@@ -8,6 +8,8 @@ import com.example.ilinkbot.model.nutrition.NutritionRequest;
 import com.example.ilinkbot.model.nutrition.NutritionResult;
 import com.example.ilinkbot.service.nutrition.NutritionService;
 import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
@@ -52,7 +54,8 @@ public class ContentGenerationService {
 
     public GenerationResult generateFullContent(WeeklyPlanRecord weekly, DailyContentPlanRecord daily,
             String planDate, String category) {
-        String context = buildContext(weekly, planDate, category);
+        DailyMenuContext dailyMenu = resolveDailyMenu(weekly, planDate);
+        String context = buildContext(weekly, dailyMenu, category);
         String raw;
         try {
             raw = chatClient.prompt().user(context).call().content();
@@ -63,7 +66,7 @@ public class ContentGenerationService {
         if (!StringUtils.hasText(raw)) {
             throw new ContentException("AI_RESPONSE_EMPTY", "AI returned empty response");
         }
-        AiParsedContent parsed = parseAiResponse(raw);
+        AiParsedContent parsed = addRequiredDayMarker(parseAiResponse(raw), dailyMenu);
 
         // 修复点：调用 NutritionService 重算营养数据覆盖模型输出
         String nutritionDataJson = recalculateNutrition(parsed);
@@ -75,17 +78,70 @@ public class ContentGenerationService {
         return new GenerationResult(parsed, nutritionDataJson, fieldsComplete, missingFields);
     }
 
-    private String buildContext(WeeklyPlanRecord weekly, String planDate, String category) {
+    /**
+     * Selects the only menu that the current post is allowed to describe. The old
+     * implementation gave the model all seven days, which let it reuse a menu from
+     * another date when drafting a post.
+     */
+    private DailyMenuContext resolveDailyMenu(WeeklyPlanRecord weekly, String planDate) {
+        try {
+            LocalDate weekStart = LocalDate.parse(weekly.planWeekStart());
+            LocalDate date = LocalDate.parse(planDate);
+            long offset = ChronoUnit.DAYS.between(weekStart, date);
+            if (offset < 0 || offset > 6) {
+                throw new ContentException("PLAN_DATE_OUT_OF_RANGE",
+                        "planDate must be within the weekly plan: " + planDate);
+            }
+
+            com.alibaba.fastjson2.JSONObject root = com.alibaba.fastjson2.JSON.parseObject(weekly.dietPlanJson());
+            com.alibaba.fastjson2.JSONArray days = root == null ? null : root.getJSONArray("days");
+            if (days == null) {
+                throw new ContentException("DAILY_MENU_NOT_FOUND", "weekly diet plan has no days");
+            }
+            for (int index = 0; index < days.size(); index++) {
+                com.alibaba.fastjson2.JSONObject item = days.getJSONObject(index);
+                if (item != null && planDate.equals(item.getString("date"))) {
+                    return new DailyMenuContext(date, Math.toIntExact(offset + 1), item.toJSONString());
+                }
+            }
+            throw new ContentException("DAILY_MENU_NOT_FOUND", "no menu found for planDate=" + planDate);
+        } catch (ContentException exception) {
+            throw exception;
+        } catch (Exception exception) {
+            throw new ContentException("WEEKLY_PLAN_DATA_INVALID",
+                    "cannot resolve daily menu: " + exception.getMessage());
+        }
+    }
+
+    private String buildContext(WeeklyPlanRecord weekly, DailyMenuContext dailyMenu, String category) {
         StringBuilder sb = new StringBuilder();
-        sb.append("本周饮食计划：").append(weekly.dietPlanJson()).append("\n");
+        sb.append("当前笔记日期：").append(dailyMenu.planDate()).append("\n");
+        sb.append("当前是本周第 ").append(dailyMenu.dayNumber()).append(" 天（Day ")
+                .append(dailyMenu.dayNumber()).append("）。\n");
+        sb.append("当天唯一允许使用的菜单：").append(dailyMenu.menuJson()).append("\n");
         sb.append("本周训练计划：").append(weekly.workoutPlanJson()).append("\n");
         sb.append("本周内容策略：").append(weekly.contentStrategy()).append("\n");
-        sb.append("发布日期：").append(planDate).append("\n");
         if (StringUtils.hasText(category)) {
             sb.append("内容分类：").append(category).append("\n");
         }
+        sb.append("硬性要求：正文第一行必须是“Day ").append(dailyMenu.dayNumber())
+                .append(" | ").append(dailyMenu.planDate()).append("”；标题、正文、做法和配图提示词"
+                        + "只能描述上述当天菜单，不得引用其他日期的菜品，也不得自行编造或替换菜品。\n");
         sb.append("\n").append(CONTENT_PROMPT);
         return sb.toString();
+    }
+
+    /** Ensures every persisted post can be identified as the exact day in the weekly plan. */
+    private AiParsedContent addRequiredDayMarker(AiParsedContent parsed, DailyMenuContext dailyMenu) {
+        String marker = "Day " + dailyMenu.dayNumber() + " | " + dailyMenu.planDate();
+        String body = parsed.body();
+        if (!body.startsWith(marker)) {
+            body = marker + "\n" + body;
+        }
+        return new AiParsedContent(parsed.title(), body, parsed.topicTags(), parsed.coverCopy(),
+                parsed.imagePrompts(), parsed.dishSteps(), parsed.nutritionSummary(),
+                parsed.workoutContent(), parsed.videoScript(), parsed.voiceScript(),
+                parsed.storyboard(), parsed.suggestedPublishTime(), parsed.riskWarnings(), parsed.warnings());
     }
 
     private AiParsedContent parseAiResponse(String raw) {
@@ -197,4 +253,6 @@ public class ContentGenerationService {
             String nutritionDataJson,
             boolean fieldsComplete,
             List<String> missingFields) {}
+
+    private record DailyMenuContext(LocalDate planDate, int dayNumber, String menuJson) {}
 }

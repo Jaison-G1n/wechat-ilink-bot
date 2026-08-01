@@ -25,6 +25,7 @@ import org.springframework.util.StringUtils;
 public class GroceryService {
 
     private static final BigDecimal GRAMS_PER_KILOGRAM = new BigDecimal("1000");
+    private static final BigDecimal MILLILITERS_PER_LITER = new BigDecimal("1000");
     private static final Set<String> PANTRY_STAPLES = Set.of(
             "盐", "食盐", "糖", "白糖", "生抽", "老抽", "酱油", "醋", "料酒", "蚝油",
             "食用油", "油", "淀粉", "玉米淀粉", "胡椒粉", "花椒", "葱", "大葱", "姜", "生姜", "蒜", "大蒜");
@@ -173,7 +174,11 @@ public class GroceryService {
 
     /** 质量统一换算为克，计数单位保留原数量。 */
     private BigDecimal toBase(BigDecimal quantity, String unit) {
-        return switch (normalizeUnit(unit)) {
+        String normalized = normalizeUnit(unit);
+        if (isVolumeUnit(normalized)) {
+            return isLiterUnit(normalized) ? quantity.multiply(MILLILITERS_PER_LITER) : quantity;
+        }
+        return switch (normalized) {
             case "千克" -> quantity.multiply(GRAMS_PER_KILOGRAM);
             case "克", "个" -> quantity;
             default -> throw new IllegalArgumentException("不支持的食材单位：" + unit);
@@ -181,9 +186,14 @@ public class GroceryService {
     }
 
     private BigDecimal fromBase(BigDecimal quantity, String targetUnit) {
-        return "千克".equals(normalizeUnit(targetUnit))
-                ? quantity.divide(GRAMS_PER_KILOGRAM, 6, RoundingMode.HALF_UP)
-                : quantity;
+        String normalized = normalizeUnit(targetUnit);
+        if (isVolumeUnit(normalized)) {
+            return isLiterUnit(normalized)
+                    ? quantity.divide(MILLILITERS_PER_LITER, 6, RoundingMode.HALF_UP)
+                    : quantity;
+        }
+        return "千克".equals(normalized)
+                ? quantity.divide(GRAMS_PER_KILOGRAM, 6, RoundingMode.HALF_UP) : quantity;
     }
 
     private boolean sameUnitType(String first, String second) {
@@ -191,11 +201,23 @@ public class GroceryService {
     }
 
     private UnitType unitType(String unit) {
+        if (isVolumeUnit(normalizeUnit(unit))) {
+            return UnitType.VOLUME;
+        }
         return switch (normalizeUnit(unit)) {
             case "克", "千克" -> UnitType.MASS;
             case "个" -> UnitType.COUNT;
             default -> UnitType.UNKNOWN;
         };
+    }
+
+    private boolean isVolumeUnit(String unit) {
+        return "ml".equalsIgnoreCase(unit) || "毫升".equals(unit)
+                || "l".equalsIgnoreCase(unit) || "升".equals(unit);
+    }
+
+    private boolean isLiterUnit(String unit) {
+        return "l".equalsIgnoreCase(unit) || "升".equals(unit);
     }
 
     /** 兼容大模型可能生成的常见中文和英文单位。 */
@@ -215,5 +237,5 @@ public class GroceryService {
         return amount.setScale(2, RoundingMode.HALF_UP);
     }
 
-    private enum UnitType { MASS, COUNT, UNKNOWN }
+    private enum UnitType { MASS, VOLUME, COUNT, UNKNOWN }
 }
