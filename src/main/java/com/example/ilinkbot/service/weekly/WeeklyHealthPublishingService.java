@@ -2,7 +2,6 @@ package com.example.ilinkbot.service.weekly;
 
 import com.alibaba.fastjson2.JSONArray;
 import com.alibaba.fastjson2.JSONObject;
-import com.example.ilinkbot.db.model.UserHealthProfileRecord;
 import com.example.ilinkbot.db.model.content.WeeklyPlanRecord;
 import com.example.ilinkbot.db.model.content.WeeklyPublishTaskRecord;
 import com.example.ilinkbot.db.repository.content.WeeklyPlanRepository;
@@ -13,34 +12,16 @@ import com.example.ilinkbot.model.content.dto.DraftApproveRequest;
 import com.example.ilinkbot.model.content.dto.DraftResult;
 import com.example.ilinkbot.model.content.dto.GenerateContentRequest;
 import com.example.ilinkbot.model.content.enums.ContentCategory;
-import com.example.ilinkbot.model.energy.ActivityLevel;
-import com.example.ilinkbot.model.energy.BiologicalSex;
-import com.example.ilinkbot.model.energy.EnergyGoal;
-import com.example.ilinkbot.model.energy.EnergyInRequest;
-import com.example.ilinkbot.model.energy.EnergyInResult;
-import com.example.ilinkbot.model.grocery.GroceryCostResult;
-import com.example.ilinkbot.model.grocery.Ingredient;
-import com.example.ilinkbot.model.grocery.ShoppingItem;
-import com.example.ilinkbot.model.grocery.ShoppingListResult;
-import com.example.ilinkbot.model.nutrition.NutritionIngredient;
-import com.example.ilinkbot.model.nutrition.NutritionRequest;
-import com.example.ilinkbot.model.nutrition.NutritionResult;
 import com.example.ilinkbot.model.pantry.PantryResult;
 import com.example.ilinkbot.model.recipe.MenuItem;
 import com.example.ilinkbot.model.recipe.PantryItem;
-import com.example.ilinkbot.model.recipe.RecipePlanResult;
-import com.example.ilinkbot.model.recipe.UserRecipeRequest;
 import com.example.ilinkbot.model.weekly.WeeklyDayPlan;
+import com.example.ilinkbot.model.weekly.WeeklyMenuGenerationResult;
 import com.example.ilinkbot.model.weekly.WeeklyWorkflowResult;
 import com.example.ilinkbot.service.blogger.XiaohongshuMcpPublishService;
 import com.example.ilinkbot.service.content.DailyContentService;
 import com.example.ilinkbot.service.content.PublishDraftService;
-import com.example.ilinkbot.service.energy.EnergyInService;
-import com.example.ilinkbot.service.exercise.UserHealthProfileService;
-import com.example.ilinkbot.service.grocery.GroceryService;
-import com.example.ilinkbot.service.nutrition.NutritionService;
 import com.example.ilinkbot.service.pantry.PantryService;
-import com.example.ilinkbot.service.recipe.RecipeService;
 import com.example.ilinkbot.service.user.BotUserResolver;
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -52,11 +33,7 @@ import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Map;
-import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import lombok.extern.slf4j.Slf4j;
@@ -76,59 +53,54 @@ public class WeeklyHealthPublishingService {
 
     private static final String TIMEZONE = "Asia/Shanghai";
     private static final int DAYS = 7;
-    private static final int MAX_MENU_ATTEMPTS = 3;
     private static final DateTimeFormatter DATE_TIME_FORMAT = DateTimeFormatter.ISO_OFFSET_DATE_TIME;
-    private static final Set<String> NON_MASS_UNITS = Set.of("ml", "l", "毫升", "升");
-    private static final Set<String> PANTRY_STAPLES = Set.of(
-            "盐", "食盐", "糖", "白糖", "生抽", "老抽", "酱油", "醋", "料酒", "蚝油",
-            "食用油", "油", "淀粉", "玉米淀粉", "胡椒粉", "花椒", "葱", "大葱", "姜", "生姜", "蒜", "大蒜");
 
     private final BotUserResolver userResolver;
-    private final UserHealthProfileService profileService;
-    private final EnergyInService energyInService;
     private final PantryService pantryService;
-    private final RecipeService recipeService;
-    private final GroceryService groceryService;
-    private final NutritionService nutritionService;
     private final WeeklyPlanRepository weeklyPlanRepository;
     private final WeeklyPublishTaskRepository taskRepository;
     private final DailyContentService dailyContentService;
     private final PublishDraftService publishDraftService;
     private final XiaohongshuMcpPublishService mcpPublishService;
+    private final WeeklyProgressNotificationService notificationService;
+    private final WeeklyMenuGenerationService weeklyMenuGenerationService;
     private final ExecutorService executor;
 
     public WeeklyHealthPublishingService(BotUserResolver userResolver,
-            UserHealthProfileService profileService,
-            EnergyInService energyInService,
             PantryService pantryService,
-            RecipeService recipeService,
-            GroceryService groceryService,
-            NutritionService nutritionService,
             WeeklyPlanRepository weeklyPlanRepository,
             WeeklyPublishTaskRepository taskRepository,
             DailyContentService dailyContentService,
             PublishDraftService publishDraftService,
             XiaohongshuMcpPublishService mcpPublishService,
+            WeeklyProgressNotificationService notificationService,
+            WeeklyMenuGenerationService weeklyMenuGenerationService,
             @Qualifier("weeklyPublishExecutor") ExecutorService executor) {
         this.userResolver = userResolver;
-        this.profileService = profileService;
-        this.energyInService = energyInService;
         this.pantryService = pantryService;
-        this.recipeService = recipeService;
-        this.groceryService = groceryService;
-        this.nutritionService = nutritionService;
         this.weeklyPlanRepository = weeklyPlanRepository;
         this.taskRepository = taskRepository;
         this.dailyContentService = dailyContentService;
         this.publishDraftService = publishDraftService;
         this.mcpPublishService = mcpPublishService;
+        this.notificationService = notificationService;
+        this.weeklyMenuGenerationService = weeklyMenuGenerationService;
         this.executor = executor;
     }
 
     /** 生成七天菜单并保存待确认任务，不创建草稿也不发布。 */
-    @Transactional
     public WeeklyWorkflowResult prepare(String ilinkUserId, Integer peopleCount, BigDecimal budget,
             String dietaryRestrictions, String weekStart, String publishTime) {
+        return prepare(ilinkUserId, peopleCount, budget, dietaryRestrictions, weekStart, publishTime, false);
+    }
+
+    /**
+     * Builds a new plan when the user explicitly asks to regenerate it. Normal
+     * requests remain idempotent for the same user and Monday, while regeneration
+     * receives a fresh key and cannot silently reuse an already scheduled plan.
+     */
+    public WeeklyWorkflowResult prepare(String ilinkUserId, Integer peopleCount, BigDecimal budget,
+            String dietaryRestrictions, String weekStart, String publishTime, boolean forceRegenerate) {
         long userId;
         try {
             userId = userResolver.requireDatabaseUserId(ilinkUserId);
@@ -159,96 +131,29 @@ public class WeeklyHealthPublishingService {
             return WeeklyWorkflowResult.failure("PREPARE", "INVALID_PUBLISH_TIME", "发布时间必须是 HH:mm", List.of("publishTime"));
         }
 
-        UserHealthProfileRecord profile = profileService.findByUserId(userId).orElse(null);
-        if (profile == null) {
-            return WeeklyWorkflowResult.failure("PREPARE", "HEALTH_PROFILE_REQUIRED", "请先完善健康档案", List.of("healthProfile"));
-        }
-        List<String> profileMissing = profileMissing(profile);
-        if (!profileMissing.isEmpty()) {
-            return WeeklyWorkflowResult.failure("PREPARE", "INCOMPLETE_HEALTH_PROFILE", "健康档案信息不完整", profileMissing);
-        }
-        EnergyInResult energy;
-        try {
-            energy = energyInService.calculate(toEnergyRequest(profile));
-        } catch (RuntimeException exception) {
-            return WeeklyWorkflowResult.failure("PREPARE", "ENERGY_PROFILE_INVALID", "健康档案无法计算每日能量目标", List.of());
-        }
-        if (!energy.success()) {
-            return WeeklyWorkflowResult.failure("PREPARE", energy.errorCode(), energy.errorMessage(), energy.missingFields());
-        }
-
         String uniqueKey = "wechat_weekly_health_" + userId + "_" + start;
+        if (forceRegenerate) {
+            uniqueKey = uniqueKey + "_regenerate_" + System.currentTimeMillis();
+        }
         OptionalPlan existing = existingPlan(userId, uniqueKey);
         if (existing.task() != null && !"FAILED".equals(existing.task().status())) {
-            return resultFrom(existing.plan(), existing.task(), energy.targetIntakeKcal(), budget, List.of());
+            return resultFrom(existing.plan(), existing.task(), null, budget, List.of());
         }
         if (existing.task() != null && "FAILED".equals(existing.task().status())) {
             uniqueKey = uniqueKey + "_retry_" + System.currentTimeMillis();
         }
 
         List<PantryItem> pantry = pantry(userId);
-        List<WeeklyDayPlan> dayPlans = null;
-        GroceryCostResult groceryCost = null;
-        String feedback = null;
-        List<String> warnings = new ArrayList<>();
-        for (int attempt = 0; attempt < MAX_MENU_ATTEMPTS; attempt++) {
-            List<WeeklyDayPlan> candidates = new ArrayList<>();
-            // Keep every dish generated earlier in this week. Replacing this set after
-            // each day only excluded yesterday's menu, so Day 1/3/5 and Day 2/4/6
-            // could be generated as the same two menus in a loop.
-            Set<String> excluded = new LinkedHashSet<>();
-            for (int day = 0; day < DAYS; day++) {
-                UserRecipeRequest request = recipeRequest(peopleCount, budget, dietaryRestrictions,
-                        energy.targetIntakeKcal(), excluded);
-                RecipePlanResult recipe = recipeService.generate(request, pantry, feedback);
-                if (!recipe.success() || recipe.menu().isEmpty()) {
-                    return WeeklyWorkflowResult.failure("PREPARE", recipe.errorCode(), recipe.errorMessage(), List.of());
-                }
-                candidates.add(new WeeklyDayPlan(start.plusDays(day), recipe.menu(),
-                        nutrition(recipe, peopleCount), null));
-                recipe.menu().stream()
-                        .map(MenuItem::getName)
-                        .filter(StringUtils::hasText)
-                        .forEach(excluded::add);
-            }
-            List<Ingredient> required = candidates.stream().flatMap(day -> day.menu().stream())
-                    .flatMap(item -> item.getIngredients().stream())
-                    .map(item -> new Ingredient(item.name(), item.quantity(), item.unit())).toList();
-            // 采购是整周维度，先合并同名食材，避免每天分别扣减同一份库存。
-            required = aggregateIngredients(required);
-            ShoppingListResult shopping = groceryService.generateShoppingList(required, groceryIngredients(pantry));
-            if (!shopping.success()) return WeeklyWorkflowResult.failure("PREPARE", "GROCERY_LIST_FAILED", shopping.message(), List.of());
-            groceryCost = groceryService.estimateCost(shopping.shoppingItems(), budget);
-            if (!groceryCost.success()) {
-                return WeeklyWorkflowResult.failure("PREPARE", "GROCERY_PRICE_INCOMPLETE",
-                        groceryCost.message(), groceryCost.unknownPriceIngredients());
-            }
-            if (!groceryCost.withinBudget()) {
-                feedback = "本周采购预计 " + groceryCost.estimatedTotal() + " 元，超过预算 " + budget
-                        + " 元，请更换更便宜的菜并减少采购量";
-                warnings.add(feedback);
-                continue;
-            }
-            List<WeeklyDayPlan> complete = new ArrayList<>();
-            for (WeeklyDayPlan day : candidates) {
-                NutritionResult nutrition = day.nutrition();
-                if (nutrition == null || !nutrition.calculationComplete()) {
-                    return WeeklyWorkflowResult.failure("PREPARE", "NUTRITION_INCOMPLETE",
-                            "菜单中存在无法按克数计算的食材，请重新生成带克数菜单", List.of());
-                }
-                complete.add(new WeeklyDayPlan(day.date(), day.menu(), nutrition, nutrition.totalCalories()));
-            }
-            dayPlans = complete;
-            break;
+        WeeklyMenuGenerationResult generated = weeklyMenuGenerationService.generate(
+                start, peopleCount, budget, dietaryRestrictions, pantry);
+        if (!generated.success()) {
+            return WeeklyWorkflowResult.failure("PREPARE", generated.errorCode(), generated.errorMessage(), List.of());
         }
-        if (dayPlans == null || groceryCost == null || !groceryCost.withinBudget()) {
-            return WeeklyWorkflowResult.failure("PREPARE", "BUDGET_NOT_SATISFIED",
-                    "连续三次调整后仍未生成预算内菜单，请提高预算或放宽口味限制", List.of());
-        }
+        List<WeeklyDayPlan> dayPlans = generated.days();
 
         WeeklyPlanRecord plan = weeklyPlanRepository.insert(userId, start.toString(),
-                dietJson(dayPlans, energy.targetIntakeKcal()), "{}", topics(start),
-                shoppingJson(groceryCost.shoppingItems()), strategyJson(energy.targetIntakeKcal(), budget, publishTime),
+                dietJson(dayPlans, null), "{}", topics(start),
+                "[]", strategyJson(null, budget, publishTime, peopleCount, dietaryRestrictions),
                 null, uniqueKey);
         WeeklyPublishTaskRecord task;
         try {
@@ -257,10 +162,59 @@ public class WeeklyHealthPublishingService {
         } catch (DuplicateKeyException exception) {
             task = taskRepository.findByPlanIdAndUserId(plan.id(), userId).orElseThrow();
         }
-        log.info("流程=周计划 步骤=菜单准备完成 userId={} planId={} taskId={} days={} budget={} total={}",
-                userId, plan.id(), task.id(), DAYS, budget, groceryCost.estimatedTotal());
-        return resultFrom(plan, task, energy.targetIntakeKcal(), budget, dayPlans,
-                groceryCost.estimatedTotal(), groceryCost.withinBudget());
+        log.info("流程=周计划 步骤=七天菜单准备完成 userId={} planId={} taskId={} days={} budget={}",
+                userId, plan.id(), task.id(), DAYS, budget);
+        return resultFrom(plan, task, null, budget, dayPlans, null, true);
+    }
+
+    /** Regenerates a pending menu with the user's explicit adjustment while keeping the publish gate closed. */
+    public WeeklyWorkflowResult adjust(String ilinkUserId, Long weeklyPlanId, String adjustmentRequest) {
+        if (!StringUtils.hasText(adjustmentRequest)) {
+            return WeeklyWorkflowResult.failure("ADJUST", "ADJUSTMENT_REQUIRED",
+                    "请说明要调整的日期、菜品或饮食要求", List.of("adjustmentRequest"));
+        }
+        long userId;
+        try {
+            userId = userResolver.requireDatabaseUserId(ilinkUserId);
+        } catch (RuntimeException exception) {
+            return WeeklyWorkflowResult.failure("ADJUST", "USER_CONTEXT_REQUIRED", exception.getMessage(), List.of());
+        }
+        WeeklyPublishTaskRecord task = weeklyPlanId == null
+                ? taskRepository.findLatestPending(userId).orElse(null)
+                : taskRepository.findByPlanIdAndUserId(weeklyPlanId, userId).orElse(null);
+        if (task == null) {
+            return WeeklyWorkflowResult.failure("ADJUST", "WEEKLY_TASK_NOT_FOUND",
+                    "没有找到可调整的周计划", List.of());
+        }
+        if (!"AWAITING_CONFIRMATION".equals(task.status())) {
+            return WeeklyWorkflowResult.failure("ADJUST", "WEEKLY_TASK_NOT_ADJUSTABLE",
+                    "只有等待确认的周计划可以调整，当前状态：" + task.status(), List.of());
+        }
+        WeeklyPlanRecord plan = weeklyPlanRepository.findByIdAndUserId(task.weeklyPlanId(), userId).orElse(null);
+        if (plan == null) {
+            return WeeklyWorkflowResult.failure("ADJUST", "WEEKLY_PLAN_NOT_FOUND", "周计划不存在", List.of());
+        }
+        JSONObject strategy;
+        try {
+            strategy = JSONObject.parseObject(plan.contentStrategy());
+        } catch (RuntimeException exception) {
+            strategy = null;
+        }
+        Integer peopleCount = strategy == null ? null : strategy.getInteger("peopleCount");
+        BigDecimal budget = strategy == null ? null : strategy.getBigDecimal("budget");
+        String publishTime = strategy == null ? null : strategy.getString("publishTime");
+        String restrictions = strategy == null ? null : strategy.getString("dietaryRestrictions");
+        if (peopleCount == null || budget == null) {
+            return WeeklyWorkflowResult.failure("ADJUST", "WEEKLY_PLAN_PARAMETERS_MISSING",
+                    "旧计划缺少人数或预算，请重新发送完整的一周菜单要求", List.of("peopleCount", "budget"));
+        }
+        String adjustedRequirements = StringUtils.hasText(restrictions)
+                ? restrictions + "；本次菜单调整要求：" + adjustmentRequest.trim()
+                : "本次菜单调整要求：" + adjustmentRequest.trim();
+        log.info("流程=周计划 步骤=根据用户要求重新生成菜单 userId={} planId={} 调整字符数={}",
+                userId, plan.id(), adjustmentRequest.trim().length());
+        return prepare(ilinkUserId, peopleCount, budget, adjustedRequirements,
+                plan.planWeekStart(), publishTime, true);
     }
 
     /** 用户明确确认后立即返回，七天内容生成和 MCP 调用在后台执行。 */
@@ -306,6 +260,14 @@ public class WeeklyHealthPublishingService {
                 "已确认，正在后台生成七篇内容并安排定时发布");
     }
 
+    /** Compatibility entry point that now enforces menu preview before any publishing work. */
+    public WeeklyWorkflowResult startPublishing(String ilinkUserId, Integer peopleCount, BigDecimal budget,
+            String dietaryRestrictions, String weekStart, String publishTime, boolean forceRegenerate) {
+        log.info("流程=周计划 步骤=发布请求转为菜单预览 等待用户确认=true");
+        return prepare(ilinkUserId, peopleCount, budget, dietaryRestrictions,
+                weekStart, publishTime, forceRegenerate);
+    }
+
     @Transactional(readOnly = true)
     public WeeklyWorkflowResult status(String ilinkUserId, Long weeklyPlanId) {
         long userId;
@@ -319,7 +281,24 @@ public class WeeklyHealthPublishingService {
                 : taskRepository.findByPlanIdAndUserId(weeklyPlanId, userId).orElse(null);
         if (task == null) return WeeklyWorkflowResult.failure("STATUS", "WEEKLY_TASK_NOT_FOUND", "没有找到周计划任务", List.of());
         WeeklyPlanRecord plan = weeklyPlanRepository.findByIdAndUserId(task.weeklyPlanId(), userId).orElse(null);
-        return resultFrom(plan, task, null, null, List.of(), null, false);
+        if (plan == null) {
+            return resultFrom(null, task, null, null, List.of(), null, false);
+        }
+        // A weekly plan is persisted only after its grocery estimate has passed the
+        // budget gate. The old status query discarded this fact and returned false,
+        // leading the model to incorrectly tell users that their budget was short.
+        BigDecimal target = null;
+        BigDecimal budget = null;
+        try {
+            JSONObject strategy = JSONObject.parseObject(plan.contentStrategy());
+            if (strategy != null) {
+                target = strategy.getBigDecimal("targetDailyCalories");
+                budget = strategy.getBigDecimal("budget");
+            }
+        } catch (Exception exception) {
+            log.warn("流程=周计划 步骤=读取状态策略失败 planId={}", plan.id());
+        }
+        return resultFrom(plan, task, target, budget, List.of(), null, true);
     }
 
     private void runPublishTask(String ilinkUserId, long taskId, String publishTime) {
@@ -327,40 +306,102 @@ public class WeeklyHealthPublishingService {
                 userResolver.requireDatabaseUserId(ilinkUserId)).orElse(null);
         if (task == null) return;
         try {
+            notifyUser(ilinkUserId, taskId, "周计划后台任务已开始，接下来会按第1天到第7天依次生成文案、配图并提交小红书定时发布。" + System.lineSeparator() + "任务编号：" + taskId);
             LocalDate start = LocalDate.parse(weeklyPlanRepository
                     .findByIdAndUserId(task.weeklyPlanId(), userResolver.requireDatabaseUserId(ilinkUserId))
                     .orElseThrow().planWeekStart());
             for (int day = 0; day < DAYS; day++) {
                 String planDate = start.plusDays(day).toString();
+                int dayNumber = day + 1;
+                log.info("weekly publish daily content started day={} planDate={} taskId={}",
+                        dayNumber, planDate, taskId);
                 DailyContentResult content = dailyContentService.generateDailyContent(new GenerateContentRequest(
                         ilinkUserId, task.weeklyPlanId(), planDate, ContentCategory.DIARY,
                         "wechat_weekly_content_" + task.weeklyPlanId() + "_" + planDate));
-                if (!content.success()) throw new IllegalStateException("daily content failed: " + content.errorCode());
+                if (!content.success()) {
+                    notifyUser(ilinkUserId, taskId, "第" + dayNumber + "天（" + planDate + "）笔记生成失败："
+                            + safeDisplay(content.errorMessage(), content.errorCode()));
+                    throw new IllegalStateException("daily content failed: " + content.errorCode());
+                }
                 DraftResult draft = dailyContentService.createDraftFromDailyContent(ilinkUserId, content.planId());
+                if (!draft.success()) {
+                    notifyUser(ilinkUserId, taskId, "第" + dayNumber + "天（" + planDate + "）草稿创建失败："
+                            + safeDisplay(draft.errorMessage(), draft.errorCode()));
+                    throw new IllegalStateException("draft creation failed: " + draft.errorCode());
+                }
                 draft = waitForMedia(ilinkUserId, draft);
                 if (draft.mediaItems() == null || draft.mediaItems().isEmpty()) {
+                    notifyUser(ilinkUserId, taskId, "第" + dayNumber + "天（" + planDate
+                            + "）配图生成失败，暂未提交小红书，请查看日志后重试。");
                     throw new IllegalStateException("daily draft media not ready id=" + draft.draftId());
                 }
                 if ("PUBLISHED".equals(draft.status())) {
+                    notifyUser(ilinkUserId, taskId, formatDailyCompletion(
+                            dayNumber, planDate, publishTime, content, draft.mediaItems().size(), true));
                     log.info("流程=周计划 步骤=跳过已发布草稿 draftId={}", draft.draftId());
                     continue;
                 }
                 DraftResult submitted = publishDraftService.submitDraft(ilinkUserId, draft.draftId());
-                if (!submitted.success()) throw new IllegalStateException("draft validation failed id=" + draft.draftId());
+                if (!submitted.success()) {
+                    notifyUser(ilinkUserId, taskId, "第" + dayNumber + "天（" + planDate + "）草稿校验失败："
+                            + safeDisplay(submitted.errorMessage(), submitted.errorCode()));
+                    throw new IllegalStateException("draft validation failed id=" + draft.draftId());
+                }
                 DraftResult approved = publishDraftService.approve(ilinkUserId, draft.draftId(),
                         new DraftApproveRequest(true, "用户已确认周计划自动发布"));
-                if (!approved.success()) throw new IllegalStateException("draft approval failed id=" + draft.draftId());
+                if (!approved.success()) {
+                    notifyUser(ilinkUserId, taskId, "第" + dayNumber + "天（" + planDate + "）草稿审核失败："
+                            + safeDisplay(approved.errorMessage(), approved.errorCode()));
+                    throw new IllegalStateException("draft approval failed id=" + draft.draftId());
+                }
                 String scheduleAt = scheduleAt(planDate, publishTime);
                 var published = mcpPublishService.publish(ilinkUserId, draft.draftId(),
                         new XiaohongshuPublishOptions(null, true, scheduleAt, List.of()));
-                if (!published.success()) throw new IllegalStateException("MCP publish failed: " + published.errorCode());
+                if (!published.success()) {
+                    notifyUser(ilinkUserId, taskId, "第" + dayNumber + "天（" + planDate + "）提交小红书失败："
+                            + safeDisplay(published.errorMessage(), published.errorCode()));
+                    throw new IllegalStateException("MCP publish failed: " + published.errorCode());
+                }
+                notifyUser(ilinkUserId, taskId, formatDailyCompletion(
+                        dayNumber, planDate, publishTime, content, draft.mediaItems().size(), false));
             }
             taskRepository.updateStatus(taskId, "SCHEDULED", "");
+            notifyUser(ilinkUserId, taskId, "七天笔记、配图和小红书定时任务都已完成，共 7 天，每天 " + publishTime + " 发布。");
             log.info("流程=周计划 步骤=七日定时发布完成 taskId={} planId={}", taskId, task.weeklyPlanId());
         } catch (Exception exception) {
             taskRepository.updateStatus(taskId, "FAILED", safeError(exception));
+            notifyUser(ilinkUserId, taskId, "周计划后台发布中断，任务已标记为失败，请发送“重新生成一周计划”后再试。");
             log.error("流程=周计划 步骤=后台发布失败 taskId={} planId={}", taskId, task.weeklyPlanId(), exception);
         }
+    }
+
+    /** Builds the single compact success notification emitted for one publishing day. */
+    private String formatDailyCompletion(int dayNumber, String planDate, String publishTime,
+            DailyContentResult content, int imageCount, boolean alreadyPublished) {
+        String status = alreadyPublished ? "此前已提交，已跳过重复发布" : "已设置小红书定时发布";
+        return "第" + dayNumber + "天（" + planDate + "）已完成："
+                + "《" + safeDisplay(content.contentTitle(), "未命名") + "》，"
+                + "配图" + imageCount + "张，"
+                + status + "（" + planDate + " " + publishTime + "）。";
+    }
+
+    /** Queues the newest task state when the current iLink context can no longer reply. */
+    private void notifyUser(String ilinkUserId, long taskId, String message) {
+        if (!StringUtils.hasText(message)) return;
+        try {
+            notificationService.sendOrQueue(ilinkUserId, taskId, message);
+        } catch (RuntimeException exception) {
+            log.warn("流程=周计划 步骤=微信进度通知入队失败 taskId={} userHash={} exceptionType={}",
+                    taskId, mask(ilinkUserId), exception.getClass().getSimpleName());
+        }
+    }
+
+    private String safeDisplay(String value, String fallback) {
+        return StringUtils.hasText(value) ? value : fallback;
+    }
+
+    private String mask(String value) {
+        return value == null ? "unknown" : Integer.toHexString(value.hashCode());
     }
 
     private DraftResult waitForMedia(String ilinkUserId, DraftResult initial) throws InterruptedException {
@@ -414,32 +455,11 @@ public class WeeklyHealthPublishingService {
             BigDecimal estimatedTotal, boolean withinBudget) {
         if (plan == null || task == null) return WeeklyWorkflowResult.failure("STATUS", "WEEKLY_TASK_NOT_FOUND", "周计划不存在", List.of());
         List<WeeklyWorkflowResult.WeeklyDaySummary> days = generatedDays.isEmpty()
-                ? List.of() : generatedDays.stream().map(day -> new WeeklyWorkflowResult.WeeklyDaySummary(
+                ? summariesFromPlan(plan) : generatedDays.stream().map(day -> new WeeklyWorkflowResult.WeeklyDaySummary(
                         day.date().toString(), day.menu().stream().map(MenuItem::getName).toList(), day.calories())).toList();
         return new WeeklyWorkflowResult(true, "WEEKLY_PLAN", task.status(), task.id(), plan.id(),
                 plan.planWeekStart(), target, estimatedTotal, budget, withinBudget, DAYS, days, List.of(), List.of(), null,
                 task.status().equals("AWAITING_CONFIRMATION") ? "周计划已生成，等待用户确认" : null);
-    }
-
-    private UserRecipeRequest recipeRequest(int peopleCount, BigDecimal budget, String restrictions,
-            BigDecimal target, Set<String> excluded) {
-        UserRecipeRequest request = new UserRecipeRequest();
-        request.setPeopleCount(peopleCount);
-        request.setBudget(budget.doubleValue());
-        request.setAvoidFood(restrictions);
-        request.setDishRequirement("两荤一素；所有食材必须给出克数或毫升；目标每日约 " + target + " kcal");
-        request.setExcludedDishNames(new ArrayList<>(excluded));
-        return request;
-    }
-
-    private NutritionResult nutrition(RecipePlanResult recipe, int servings) {
-        List<NutritionIngredient> ingredients = recipe.menu().stream().flatMap(item -> item.getIngredients().stream())
-                .filter(item -> item != null && item.quantity() != null
-                        && !PANTRY_STAPLES.contains(item.name().trim())
-                        && !NON_MASS_UNITS.contains(normalizeUnit(item.unit())))
-                .map(item -> new NutritionIngredient(item.name(), item.quantity(), normalizeUnit(item.unit())))
-                .toList();
-        return nutritionService.calculate(new NutritionRequest(ingredients, servings));
     }
 
     private List<PantryItem> pantry(long userId) {
@@ -451,41 +471,6 @@ public class WeeklyHealthPublishingService {
             result.setQuantity(item.quantity().stripTrailingZeros().toPlainString() + item.unit());
             return result;
         }).toList();
-    }
-
-    private List<Ingredient> groceryIngredients(List<PantryItem> pantry) {
-        return pantry.stream().map(item -> {
-            String value = item.getQuantity() == null ? "0g" : item.getQuantity().trim();
-            java.util.regex.Matcher matcher = java.util.regex.Pattern
-                    .compile("^([0-9]+(?:\\.[0-9]+)?)(.*)$").matcher(value);
-            if (!matcher.matches()) return new Ingredient(item.getName(), BigDecimal.ZERO, "g");
-            String unit = matcher.group(2).isBlank() ? "g" : matcher.group(2);
-            return new Ingredient(item.getName(), new BigDecimal(matcher.group(1)), normalizeUnit(unit));
-        }).toList();
-    }
-
-    /** 将同名、同计量类型的食材合并为整周总量；kg 统一换算为 g 便于采购估价。 */
-    private List<Ingredient> aggregateIngredients(List<Ingredient> ingredients) {
-        Map<String, Ingredient> grouped = new LinkedHashMap<>();
-        for (Ingredient ingredient : ingredients) {
-            if (ingredient == null || !StringUtils.hasText(ingredient.name())
-                    || ingredient.quantity() == null || !StringUtils.hasText(ingredient.unit())) {
-                continue;
-            }
-            String unit = normalizeUnit(ingredient.unit());
-            BigDecimal quantity = ingredient.quantity();
-            if ("kg".equals(unit)) {
-                quantity = quantity.multiply(BigDecimal.valueOf(1000));
-                unit = "g";
-            }
-            String name = ingredient.name().trim();
-            String key = name.toLowerCase(Locale.ROOT) + "\u0000" + unit;
-            Ingredient previous = grouped.get(key);
-            grouped.put(key, previous == null
-                    ? new Ingredient(name, quantity, unit)
-                    : new Ingredient(name, previous.quantity().add(quantity), unit));
-        }
-        return List.copyOf(grouped.values());
     }
 
     private String dietJson(List<WeeklyDayPlan> days, BigDecimal target) {
@@ -512,61 +497,51 @@ public class WeeklyHealthPublishingService {
         return root.toJSONString();
     }
 
-    private String shoppingJson(List<ShoppingItem> items) {
-        return JSONArray.toJSONString(items == null ? List.of() : items);
-    }
-
     private String topics(LocalDate start) {
         JSONArray values = new JSONArray();
         for (int i = 0; i < DAYS; i++) values.add("健康饮食记录 " + start.plusDays(i));
         return values.toJSONString();
     }
 
-    private String strategyJson(BigDecimal target, BigDecimal budget, String publishTime) {
+    private String strategyJson(BigDecimal target, BigDecimal budget, String publishTime,
+            int peopleCount, String dietaryRestrictions) {
         JSONObject value = new JSONObject();
         value.put("source", "weekly_health_workflow");
         value.put("targetDailyCalories", target);
         value.put("budget", budget);
         value.put("publishTime", publishTime == null ? "" : publishTime);
+        value.put("peopleCount", peopleCount);
+        value.put("dietaryRestrictions", dietaryRestrictions == null ? "" : dietaryRestrictions);
         value.put("timezone", TIMEZONE);
         return value.toJSONString();
     }
 
-    private EnergyInRequest toEnergyRequest(UserHealthProfileRecord profile) {
-        return new EnergyInRequest(BiologicalSex.valueOf(profile.gender()), BigDecimal.valueOf(profile.age()),
-                BigDecimal.valueOf(profile.heightCm()), BigDecimal.valueOf(profile.weightKg()),
-                ActivityLevel.valueOf(canonicalActivity(profile.activityLevel())),
-                EnergyGoal.valueOf(canonicalGoal(profile.goal())));
-    }
-
-    private List<String> profileMissing(UserHealthProfileRecord profile) {
-        List<String> fields = new ArrayList<>();
-        if (!StringUtils.hasText(profile.gender())) fields.add("profile.gender");
-        if (profile.age() == null) fields.add("profile.age");
-        if (profile.heightCm() == null) fields.add("profile.heightCm");
-        if (profile.weightKg() == null) fields.add("profile.weightKg");
-        if (!StringUtils.hasText(profile.activityLevel())) fields.add("profile.activityLevel");
-        if (!StringUtils.hasText(profile.goal())) fields.add("profile.goal");
-        return fields;
-    }
-
-    private String canonicalGoal(String value) {
-        return "MAINTAIN".equals(value) ? "MAINTENANCE" : "WEIGHT_GAIN".equals(value) ? "MUSCLE_GAIN" : value;
-    }
-
-    private String canonicalActivity(String value) {
-        return "EXTREMELY_ACTIVE".equals(value) ? "EXTRA_ACTIVE" : value;
-    }
-
-    private String normalizeUnit(String value) {
-        if (value == null) return "";
-        return switch (value.trim().toLowerCase(Locale.ROOT)) {
-            case "g", "克" -> "g";
-            case "kg", "千克", "公斤" -> "kg";
-            case "ml", "毫升" -> "ml";
-            case "l", "升" -> "l";
-            default -> value.trim();
-        };
+    /** Restores the seven-day preview from SQLite when an idempotent request reuses a saved plan. */
+    private List<WeeklyWorkflowResult.WeeklyDaySummary> summariesFromPlan(WeeklyPlanRecord plan) {
+        try {
+            JSONObject root = JSONObject.parseObject(plan.dietPlanJson());
+            JSONArray storedDays = root == null ? null : root.getJSONArray("days");
+            if (storedDays == null) return List.of();
+            List<WeeklyWorkflowResult.WeeklyDaySummary> summaries = new ArrayList<>();
+            for (Object value : storedDays) {
+                JSONObject day = (JSONObject) value;
+                JSONArray menu = day.getJSONArray("menu");
+                List<String> dishes = new ArrayList<>();
+                if (menu != null) {
+                    for (Object dishValue : menu) {
+                        String name = ((JSONObject) dishValue).getString("name");
+                        if (StringUtils.hasText(name)) dishes.add(name);
+                    }
+                }
+                summaries.add(new WeeklyWorkflowResult.WeeklyDaySummary(
+                        day.getString("date"), dishes, day.getBigDecimal("calories")));
+            }
+            return List.copyOf(summaries);
+        } catch (RuntimeException exception) {
+            log.warn("流程=周计划 步骤=恢复菜单预览失败 planId={} exceptionType={}",
+                    plan.id(), exception.getClass().getSimpleName());
+            return List.of();
+        }
     }
 
     private boolean validTime(String value) {

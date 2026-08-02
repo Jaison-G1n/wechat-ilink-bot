@@ -107,6 +107,17 @@ class TextMessageRouterFastPathTests {
     }
 
     @Test
+    void weeklyPublishingRequestTakesPriorityOverDinnerPlanning() {
+        String text = "请重新生成从2026-08-03开始的一周健康菜单，预算100元，每天20:00定时发布到小红书";
+
+        TextRouteResult result = router.route("user-1", text);
+
+        assertThat(result.reply()).isEqualTo("agent reply");
+        verify(chatService).chat("user-1", text, null);
+        verify(recipeService, never()).handle(anyString(), anyString());
+    }
+
+    @Test
     void ambiguousCapabilityRequestUsesSemanticFallbackOnce() {
         String text = "把上面的内容整理成可下载的东西";
         when(semanticDetector.detect(text)).thenReturn(SemanticTextIntent.chat());

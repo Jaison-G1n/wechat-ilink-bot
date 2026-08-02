@@ -60,7 +60,6 @@ public class DailyContentService {
                 publishDraftRepository, null, contentGenerationService, null);
     }
 
-    @Transactional
     public DailyContentResult generateDailyContent(GenerateContentRequest request) {
         if (request == null || !StringUtils.hasText(request.ilinkUserId())
                 || !StringUtils.hasText(request.planDate())

@@ -39,6 +39,8 @@ import org.springframework.util.StringUtils;
 @Service
 public class DraftMediaGenerationService {
 
+    private static final String SINGLE_TEST_KEY_PREFIX = "single_test_note_";
+
     private static final Set<DraftStatus> GENERATABLE_STATUSES = Set.of(
             DraftStatus.GENERATING,
             DraftStatus.VALIDATION_FAILED,
@@ -184,7 +186,7 @@ public class DraftMediaGenerationService {
         }
 
         updateDailyImageUrls(ilinkUserId, bound, storedPaths);
-        notifyMediaReady(ilinkUserId, draftId, storedPaths.size());
+        notifyMediaReady(ilinkUserId, bound, storedPaths.size());
         log.info("draft media generation completed draftId={} mediaCount={} model={} elapsedMs={}",
                 draftId, storedPaths.size(), imageProperties.getModel(), System.currentTimeMillis() - start);
     }
@@ -213,7 +215,13 @@ public class DraftMediaGenerationService {
      * 配图已经写入草稿后再通知用户，避免图片模型尚在执行时提前发送成功提示。
      * 通知发送失败不影响草稿和本地媒体的既有成功状态，用户仍可稍后查询或确认发布。
      */
-    private void notifyMediaReady(String ilinkUserId, long draftId, int mediaCount) {
+    void notifyMediaReady(String ilinkUserId, DraftResult draft, int mediaCount) {
+        long draftId = draft.draftId() == null ? 0L : draft.draftId();
+        if (!isSingleTestDraft(ilinkUserId, draft)) {
+            log.info("draft media ready notification skipped draftId={} reason=NOT_SINGLE_TEST",
+                    draftId);
+            return;
+        }
         String notice = "配图已生成（共" + mediaCount + "张），可以确认发布了。\n"
                 + "回复“确认立即发布”即可发布到小红书。";
         try {
@@ -224,6 +232,17 @@ public class DraftMediaGenerationService {
             log.warn("draft media ready notification failed draftId={} userHash={} exceptionType={}",
                     draftId, Integer.toHexString(ilinkUserId.hashCode()), exception.getClass().getSimpleName());
         }
+    }
+
+    /** Only the single-note test workflow waits for an explicit publish confirmation. */
+    private boolean isSingleTestDraft(String ilinkUserId, DraftResult draft) {
+        if (draft == null || draft.dailyContentPlanId() == null) return false;
+        long userId = resolveUserId(ilinkUserId);
+        return dailyContentPlanRepository.findByIdAndUserId(draft.dailyContentPlanId(), userId)
+                .map(DailyContentPlanRecord::uniqueKey)
+                .filter(StringUtils::hasText)
+                .map(key -> key.startsWith(SINGLE_TEST_KEY_PREFIX))
+                .orElse(false);
     }
 
     private List<String> loadPrompts(String ilinkUserId, DraftResult draft) {

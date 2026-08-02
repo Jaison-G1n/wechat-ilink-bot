@@ -1,5 +1,6 @@
 package com.example.ilinkbot.router;
 
+import java.util.Set;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
@@ -30,6 +31,16 @@ public class FastTextRouteClassifier {
                 && containsAny(text, "菜单", "菜谱", "发布", "小红书"))) {
             return true;
         }
+        if (containsAny(text, "调整菜单", "修改菜单", "换一版菜单", "重新生成菜单")
+                || (text.contains("周") && containsAny(text, "换成", "改成", "替换"))) {
+            return true;
+        }
+        // Short replies such as “可以” are commonly sent immediately after the
+        // bot presents a publishing preview. They must reach the tool-capable
+        // agent so it can inspect the conversation and confirm the pending task.
+        if (isShortApproval(text)) {
+            return true;
+        }
         return containsAny(text, "一周菜单", "一周菜谱", "周计划", "小红书", "定时发布", "确认", "同意发布", "取消周计划", "周计划状态",
                 "测试笔记", "单篇笔记", "测试发布", "立即发布")
                 || containsAny(text, "天气", "气温", "温度", "下雨", "降温", "空气质量")
@@ -40,6 +51,11 @@ public class FastTextRouteClassifier {
                 || containsAny(text, "营养", "总热量", "蛋白质", "膳食纤维", "采购清单", "采购价格", "预算估价")
                 || containsAny(text, "运动消耗", "运动计划", "训练计划", "运动记录")
                 || isCompletedActivityRequest(text);
+    }
+
+    private boolean isShortApproval(String text) {
+        return Set.of("可以", "可以的", "好的", "好呀", "好", "行", "行的", "没问题", "同意", "开始吧", "继续")
+                .contains(text);
     }
 
     private boolean isCompletedActivityRequest(String text) {

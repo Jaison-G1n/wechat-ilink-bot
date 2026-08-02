@@ -5,6 +5,7 @@ import com.example.ilinkbot.db.enums.MessageDirection;
 import com.example.ilinkbot.db.model.ChatMessageRecord;
 import com.example.ilinkbot.db.service.ChatMessagePersistenceService;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutionException;
@@ -26,6 +27,7 @@ import org.springframework.util.StringUtils;
 public class AgentChatService {
 
     static final String USER_ID_CONTEXT_KEY = "userId";
+    public static final String CURRENT_MESSAGE_CONTEXT_KEY = "currentMessage";
 
     private static final int MAX_HISTORY_MESSAGES = 20;
     private static final String EMPTY_MESSAGE_REPLY = "我还没有收到有效内容";
@@ -85,9 +87,12 @@ public class AgentChatService {
         long startedAt = System.nanoTime();
         try {
             List<Message> messages = conversationMessages(userId, message, currentExternalMessageId);
-            Map<String, Object> toolContext = StringUtils.hasText(userId)
-                    ? Map.of(USER_ID_CONTEXT_KEY, userId)
-                    : Map.of();
+            Map<String, Object> toolContext = new HashMap<>();
+            if (StringUtils.hasText(userId)) {
+                toolContext.put(USER_ID_CONTEXT_KEY, userId);
+            }
+            // 只给本地工具作为兜底解析依据，不写入日志，也不允许模型指定此上下文字段。
+            toolContext.put(CURRENT_MESSAGE_CONTEXT_KEY, message);
             log.info(
                     "Spring AI chat request started routePath={} model={} inputCodePointLength={} historyMessageCount={}",
                     routePath,

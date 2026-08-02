@@ -66,10 +66,19 @@ public class ContentGenerationService {
         if (!StringUtils.hasText(raw)) {
             throw new ContentException("AI_RESPONSE_EMPTY", "AI returned empty response");
         }
-        AiParsedContent parsed = addRequiredDayMarker(parseAiResponse(raw), dailyMenu);
+        boolean singleNote = isSingleNotePlan(weekly);
+        AiParsedContent parsed = parseAiResponse(raw);
+        if (singleNote) {
+            parsed = removeSingleNoteDayMarkers(parsed);
+        } else {
+            parsed = addRequiredDayMarker(parsed, dailyMenu);
+        }
 
-        // 修复点：调用 NutritionService 重算营养数据覆盖模型输出
-        String nutritionDataJson = recalculateNutrition(parsed);
+        // 周计划发布链路只负责菜单、文案和配图；营养工具属于独立的健康问答流程。
+        // 通过 contentStrategy.source 区分，避免生成小红书笔记时隐式调用 NutritionService。
+        String nutritionDataJson = isWeeklyPublishingPlan(weekly) || singleNote
+                ? "{}"
+                : recalculateNutrition(parsed);
 
         // 修复点：校验关键字段是否缺失
         List<String> missingFields = validateRequiredFields(parsed);
@@ -130,6 +139,9 @@ public class ContentGenerationService {
     }
 
     private String buildContext(WeeklyPlanRecord weekly, DailyMenuContext dailyMenu, String category) {
+        if (isSingleNotePlan(weekly)) {
+            return buildSingleNoteContext(weekly, category);
+        }
         StringBuilder sb = new StringBuilder();
         sb.append("当前笔记日期：").append(dailyMenu.planDate()).append("\n");
         sb.append("当前是本周第 ").append(dailyMenu.dayNumber()).append(" 天（Day ")
@@ -147,6 +159,23 @@ public class ContentGenerationService {
         return sb.toString();
     }
 
+    /** 为单篇测试笔记提供独立提示词，避免继承周计划的日期和 Day 标记。 */
+    private String buildSingleNoteContext(WeeklyPlanRecord weekly, String category) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("This is an independent Xiaohongshu single-note test.\n")
+                .append("Creative topic: ").append(singleNoteTopic(weekly)).append("\n")
+                .append("Create one complete post freely around this topic.\n")
+                .append("Do not output Day 1, any day number, 第1天, any date, weekly-plan labels, or menu-day markers.\n")
+                .append("Use natural Chinese suitable for Xiaohongshu.\n");
+        if (StringUtils.hasText(category)) {
+            sb.append("Content category: ").append(category).append("\n");
+        }
+        sb.append("Return only the JSON fields required by the content-generation schema.\n")
+                .append(CONTENT_PROMPT)
+                .append("\nFinal single-note rule: ignore weekly dates and menus; write only around the creative topic, with no Day labels or date prefixes.\n");
+        return sb.toString();
+    }
+
     /** Ensures every persisted post can be identified as the exact day in the weekly plan. */
     private AiParsedContent addRequiredDayMarker(AiParsedContent parsed, DailyMenuContext dailyMenu) {
         String marker = "Day " + dailyMenu.dayNumber() + " | " + dailyMenu.planDate();
@@ -158,6 +187,52 @@ public class ContentGenerationService {
                 parsed.imagePrompts(), parsed.dishSteps(), parsed.nutritionSummary(),
                 parsed.workoutContent(), parsed.videoScript(), parsed.voiceScript(),
                 parsed.storyboard(), parsed.suggestedPublishTime(), parsed.riskWarnings(), parsed.warnings());
+    }
+
+    /** 单篇测试笔记不能继承周计划的 Day 1/日期前缀。 */
+    private AiParsedContent removeSingleNoteDayMarkers(AiParsedContent parsed) {
+        String title = stripSingleNoteDayPrefix(parsed.title());
+        String body = stripSingleNoteBodyDayLine(parsed.body());
+        return new AiParsedContent(title, body, parsed.topicTags(), parsed.coverCopy(),
+                parsed.imagePrompts(), parsed.dishSteps(), parsed.nutritionSummary(),
+                parsed.workoutContent(), parsed.videoScript(), parsed.voiceScript(),
+                parsed.storyboard(), parsed.suggestedPublishTime(), parsed.riskWarnings(), parsed.warnings());
+    }
+
+    private String stripSingleNoteDayPrefix(String value) {
+        if (value == null) {
+            return "";
+        }
+        return value.replaceFirst(
+                "(?is)^\\s*(?:day\\s*\\d+\\s*(?:\\|[^\\r\\n]*|[-:：]\\s*)?|第\\s*[0-9一二三四五六七]+\\s*天\\s*[-:：|]?\\s*)",
+                "").trim();
+    }
+
+    private String stripSingleNoteBodyDayLine(String value) {
+        if (value == null) {
+            return "";
+        }
+        return value.replaceFirst(
+                "(?is)^\\s*(?:day\\s*\\d+|第\\s*[0-9一二三四五六七]+\\s*天)[^\\r\\n]*(?:\\r?\\n|$)",
+                "").trim();
+    }
+
+    /** 单篇测试计划由 SingleNotePublishingService 写入 testTopic 字段，用它区分周计划。 */
+    private boolean isSingleNotePlan(WeeklyPlanRecord weekly) {
+        return StringUtils.hasText(singleNoteTopic(weekly));
+    }
+
+    private String singleNoteTopic(WeeklyPlanRecord weekly) {
+        if (weekly == null || !StringUtils.hasText(weekly.dietPlanJson())) {
+            return "";
+        }
+        try {
+            com.alibaba.fastjson2.JSONObject root =
+                    com.alibaba.fastjson2.JSON.parseObject(weekly.dietPlanJson());
+            return root == null ? "" : root.getString("testTopic");
+        } catch (Exception exception) {
+            return "";
+        }
     }
 
     private AiParsedContent parseAiResponse(String raw) {
@@ -243,6 +318,21 @@ public class ContentGenerationService {
             log.warn("ContentGeneration nutrition recalculation failed", e);
         }
         return "{}";
+    }
+
+    /** 判断当前周计划是否来自小红书七日发布链路。 */
+    private boolean isWeeklyPublishingPlan(WeeklyPlanRecord weekly) {
+        if (weekly == null || !StringUtils.hasText(weekly.contentStrategy())) {
+            return false;
+        }
+        try {
+            com.alibaba.fastjson2.JSONObject strategy =
+                    com.alibaba.fastjson2.JSON.parseObject(weekly.contentStrategy());
+            return strategy != null && "weekly_health_workflow".equals(strategy.getString("source"));
+        } catch (Exception exception) {
+            log.debug("读取周计划内容策略失败，继续使用默认营养流程 planId={}", weekly.id());
+            return false;
+        }
     }
 
     // 修复点：校验关键字段，缺失则标记失败

@@ -13,6 +13,7 @@ import com.example.ilinkbot.interaction.ProcessingKind;
 import com.example.ilinkbot.router.TextMessageRouter;
 import com.example.ilinkbot.router.TextRouteResult;
 import com.example.ilinkbot.service.login.LoginQrBrowserService;
+import com.example.ilinkbot.service.weekly.WeeklyProgressNotificationService;
 import com.example.ilinkbot.service.wechat.WechatInteractionService;
 import com.github.wechat.ilink.sdk.ILinkClient;
 import com.github.wechat.ilink.sdk.core.exception.ILinkException;
@@ -49,6 +50,8 @@ public class WechatBotService {
 
     private final LoginQrBrowserService loginQrBrowserService;
 
+    private final WeeklyProgressNotificationService weeklyProgressNotificationService;
+
     @Value("${ilink.auto-start:true}")
     private boolean autoStart;
 
@@ -60,7 +63,8 @@ public class WechatBotService {
             FileMessageHandler fileMessageHandler,
             TextMessageRouter textMessageRouter,
             WechatInteractionService wechatInteractionService,
-            LoginQrBrowserService loginQrBrowserService
+            LoginQrBrowserService loginQrBrowserService,
+            WeeklyProgressNotificationService weeklyProgressNotificationService
     ) {
         this.client = client;
         this.imageMessageHandler = imageMessageHandler;
@@ -69,6 +73,21 @@ public class WechatBotService {
         this.textMessageRouter = textMessageRouter;
         this.wechatInteractionService = wechatInteractionService;
         this.loginQrBrowserService = loginQrBrowserService;
+        this.weeklyProgressNotificationService = weeklyProgressNotificationService;
+    }
+
+    /** Preserves the constructor used by focused tests that do not need notification recovery. */
+    public WechatBotService(
+            ILinkClient client,
+            ImageMessageHandler imageMessageHandler,
+            AudioMessageHandler audioMessageHandler,
+            FileMessageHandler fileMessageHandler,
+            TextMessageRouter textMessageRouter,
+            WechatInteractionService wechatInteractionService,
+            LoginQrBrowserService loginQrBrowserService
+    ) {
+        this(client, imageMessageHandler, audioMessageHandler, fileMessageHandler, textMessageRouter,
+                wechatInteractionService, loginQrBrowserService, null);
     }
 
     public WechatBotService(
@@ -86,7 +105,8 @@ public class WechatBotService {
                 fileMessageHandler,
                 textMessageRouter,
                 new WechatInteractionService(client, chatMessagePersistenceService, new WechatInteractionProperties()),
-                LoginQrBrowserService.disabled()
+                LoginQrBrowserService.disabled(),
+                null
         );
     }
 
@@ -119,7 +139,24 @@ public class WechatBotService {
             return;
         }
 
-        messages.forEach(this::handleIncomingMessage);
+        messages.forEach(message -> {
+            try {
+                handleIncomingMessage(message);
+            } finally {
+                flushPendingWeeklyNotification(message.getFrom_user_id());
+            }
+        });
+    }
+
+    /** Uses the context refreshed by this inbound message to deliver the latest queued task state. */
+    private void flushPendingWeeklyNotification(String userId) {
+        if (weeklyProgressNotificationService == null || !StringUtils.hasText(userId)) return;
+        try {
+            weeklyProgressNotificationService.flushPending(userId);
+        } catch (RuntimeException exception) {
+            log.warn("流程=周计划 步骤=触发补发通知失败 userHash={} exceptionType={}",
+                    Integer.toHexString(userId.hashCode()), exception.getClass().getSimpleName());
+        }
     }
 
     public void sendMessage(String userId, String text) {

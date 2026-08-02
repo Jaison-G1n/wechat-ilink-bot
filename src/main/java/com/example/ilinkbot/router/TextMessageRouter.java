@@ -215,6 +215,13 @@ public class TextMessageRouter {
             return TextRouteResult.handled(result.reply());
         }
 
+        // A weekly publishing request may also contain words such as “菜单” and
+        // “预算”, but it must never be consumed by the local dinner-planning flow.
+        if (isWeeklyPublishingRequest(text)) {
+            log.info("流程=路由 步骤=命中周计划发布请求 输入字符数={}", text.length());
+            return TextRouteResult.handled(agentChatService.chat(userId, text, inboundMessageId));
+        }
+
         if (supportsHealthPlanningContext(userId, text)) {
             log.info("流程=路由 步骤=命中健康规划上下文 输入字符数={}", text.length());
             return routeHealthPlanning(userId, text);
@@ -284,6 +291,13 @@ public class TextMessageRouter {
         boolean planning = containsAny(text, "安排", "规划", "计划", "帮我");
         boolean workout = containsAny(text, "运动", "训练", "健身", "跑步", "游泳", "骑行", "练什么");
         return meal && planning && !workout;
+    }
+
+    private boolean isWeeklyPublishingRequest(String text) {
+        boolean weekly = containsAny(text, "一周", "本周", "周计划", "七天");
+        boolean publishing = containsAny(text, "发布", "定时", "小红书");
+        return (weekly && publishing)
+                || containsAny(text, "确认发布本周计划", "确认发布周计划", "重新生成一周计划", "重新安排一周");
     }
 
     private boolean isExplicitSingleToolRequest(String text) {
