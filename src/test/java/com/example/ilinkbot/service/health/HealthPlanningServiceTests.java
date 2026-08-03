@@ -61,7 +61,8 @@ class HealthPlanningServiceTests {
         when(resolver.requireDatabaseUserId("wx-user")).thenReturn(1L);
         when(profiles.findByUserId(1L)).thenReturn(Optional.of(profile()));
         when(pantry.listByDatabaseUserId(1L)).thenReturn(PantryResult.list(List.of()));
-        service = new HealthPlanningService(resolver, profiles, new EnergyInService(), pantry, recipes, nutrition,
+        service = new HealthPlanningService(resolver, profiles,
+                new EnergyInService(new com.example.ilinkbot.service.energy.HealthEnergyCalculator()), pantry, recipes, nutrition,
                 new EnergyOutService(), workouts, activities, safety);
     }
 

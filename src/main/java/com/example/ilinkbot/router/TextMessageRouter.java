@@ -25,6 +25,8 @@ import com.example.ilinkbot.service.health.HealthPlanningRequestParser;
 import com.example.ilinkbot.service.health.HealthPlanningResponseFormatter;
 import com.example.ilinkbot.service.health.HealthPlanningService;
 import com.example.ilinkbot.service.voice.VoiceReplyService;
+import com.example.ilinkbot.routing.SkillMessagePipeline;
+import java.util.Optional;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.Clock;
@@ -33,6 +35,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
@@ -64,6 +67,7 @@ public class TextMessageRouter {
     private final HealthPlanningService healthPlanningService;
     private final HealthPlanningResponseFormatter healthPlanningResponseFormatter;
     private final FastTextRouteClassifier fastTextRouteClassifier;
+    private final ObjectProvider<SkillMessagePipeline> skillPipelineProvider;
     private final ConcurrentMap<String, Instant> pendingVoiceQuestions = new ConcurrentHashMap<>();
     private final ConcurrentMap<String, HealthPlanningContext> healthPlanningContexts = new ConcurrentHashMap<>();
 
@@ -88,7 +92,8 @@ public class TextMessageRouter {
             HealthPlanningRequestParser healthPlanningRequestParser,
             HealthPlanningService healthPlanningService,
             HealthPlanningResponseFormatter healthPlanningResponseFormatter,
-            FastTextRouteClassifier fastTextRouteClassifier
+            FastTextRouteClassifier fastTextRouteClassifier,
+            ObjectProvider<SkillMessagePipeline> skillPipelineProvider
     ) {
         this.imageGenerationCommandHandler = imageGenerationCommandHandler;
         this.agentChatService = agentChatService;
@@ -106,35 +111,7 @@ public class TextMessageRouter {
         this.healthPlanningService = healthPlanningService;
         this.healthPlanningResponseFormatter = healthPlanningResponseFormatter;
         this.fastTextRouteClassifier = fastTextRouteClassifier;
-    }
-
-    public TextMessageRouter(
-            ImageGenerationCommandHandler imageGenerationCommandHandler,
-            AgentChatService agentChatService,
-            AudioIntentDetector audioIntentDetector,
-            VoiceReplyIntentDetector voiceReplyIntentDetector,
-            VoiceReplyCommandHandler voiceReplyCommandHandler,
-            LastReplyVoiceHandler lastReplyVoiceHandler,
-            SemanticTextIntentDetector semanticTextIntentDetector
-    ) {
-        this(
-                imageGenerationCommandHandler,
-                agentChatService,
-                audioIntentDetector,
-                voiceReplyIntentDetector,
-                voiceReplyCommandHandler,
-                lastReplyVoiceHandler,
-                semanticTextIntentDetector,
-                null,
-                null,
-                null,
-                null,
-                null,
-                null,
-                null,
-                null,
-                new FastTextRouteClassifier()
-        );
+        this.skillPipelineProvider = skillPipelineProvider;
     }
 
     public TextRouteResult route(String userId, String text) {
@@ -213,6 +190,15 @@ public class TextMessageRouter {
         if (imageGenerationCommandHandler.supports(userId, text)) {
             ImageGenerationResult result = imageGenerationCommandHandler.handle(userId, text);
             return TextRouteResult.handled(result.reply());
+        }
+
+        SkillMessagePipeline skillPipeline = skillPipelineProvider.getIfAvailable();
+        if (skillPipeline != null) {
+            Optional<TextRouteResult> skillResult = skillPipeline.route(
+                    userId, text, contextToken, inboundMessageId);
+            if (skillResult.isPresent()) {
+                return skillResult.get();
+            }
         }
 
         // A weekly publishing request may also contain words such as “菜单” and

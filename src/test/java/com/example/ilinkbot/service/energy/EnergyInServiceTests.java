@@ -12,7 +12,7 @@ import org.junit.jupiter.api.Test;
 
 class EnergyInServiceTests {
 
-    private final EnergyInService service = new EnergyInService();
+    private final EnergyInService service = new EnergyInService(new HealthEnergyCalculator());
 
     @Test
     void calculatesAdultFatLossPlanWithMifflinStJeor() {

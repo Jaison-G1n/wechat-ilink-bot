@@ -33,6 +33,8 @@ import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.ObjectProvider;
+import com.example.ilinkbot.routing.SkillMessagePipeline;
 
 class TextMessageRouterFastPathTests {
 
@@ -82,8 +84,48 @@ class TextMessageRouterFastPathTests {
                 healthParser,
                 healthService,
                 healthFormatter,
-                new FastTextRouteClassifier()
+                new FastTextRouteClassifier(),
+                emptyPipelineProvider()
         );
+    }
+
+    private static ObjectProvider<SkillMessagePipeline> emptyPipelineProvider() {
+        return new ObjectProvider<SkillMessagePipeline>() {
+            @Override
+            public SkillMessagePipeline getObject() {
+                return null;
+            }
+
+            @Override
+            public SkillMessagePipeline getObject(Object... args) {
+                return null;
+            }
+
+            @Override
+            public SkillMessagePipeline getIfAvailable() {
+                return null;
+            }
+
+            @Override
+            public SkillMessagePipeline getIfUnique() {
+                return null;
+            }
+
+            @Override
+            public java.util.stream.Stream<SkillMessagePipeline> stream() {
+                return java.util.stream.Stream.empty();
+            }
+
+            @Override
+            public java.util.stream.Stream<SkillMessagePipeline> orderedStream() {
+                return java.util.stream.Stream.empty();
+            }
+
+            @Override
+            public java.util.Iterator<SkillMessagePipeline> iterator() {
+                return java.util.Collections.emptyIterator();
+            }
+        };
     }
 
     @Test
