@@ -4,7 +4,6 @@ import com.example.ilinkbot.client.ImageGenerationModelClient;
 import com.example.ilinkbot.config.ImageGenerationModelProperties;
 import com.example.ilinkbot.model.image.generation.GeneratedImage;
 import com.example.ilinkbot.model.image.generation.GeneratedImageResult;
-import com.example.ilinkbot.model.image.generation.ImageGenerationSubmitResult;
 import com.example.ilinkbot.model.image.generation.ImageGenerationTaskResult;
 import com.example.ilinkbot.service.wechat.WechatImageSendService;
 import com.example.ilinkbot.service.wechat.WechatInteractionService;
@@ -104,24 +103,17 @@ public class ImageGenerationService {
             return GeneratedImageResult.failure(ERROR_PROMPT_REQUIRED, "image prompt is required");
         }
 
-        ImageGenerationSubmitResult submit = imageGenerationModelClient.submit(prompt, requestedSize, properties);
-        if (submit == null || !submit.success()) {
-            return GeneratedImageResult.failure(
-                    submit == null ? ImageGenerationModelClient.ERROR_INVALID_RESPONSE : submit.errorCode(),
-                    submit == null ? "image generation submit returned empty result" : submit.errorMessage());
-        }
-
-        ImageGenerationTaskResult task = imageGenerationModelClient.waitForCompletion(submit.taskId(), properties);
+        ImageGenerationTaskResult task = imageGenerationModelClient.generate(prompt, requestedSize, properties);
         if (task == null || !task.success() || task.imageUrls() == null || task.imageUrls().isEmpty()) {
             return GeneratedImageResult.failure(
                     task == null ? ImageGenerationModelClient.ERROR_INVALID_RESPONSE : task.errorCode(),
-                    task == null ? "image generation task returned empty result" : task.errorMessage());
+                    task == null ? "image generation returned empty result" : task.errorMessage());
         }
 
         GeneratedImageResult imageResult = downloadGeneratedImage(task.imageUrls().getFirst(), properties);
         if (imageResult.success()) {
             log.info("image generation download completed model={} taskId={} elapsedMs={}",
-                    properties.getModel(), submit.taskId(), System.currentTimeMillis() - start);
+                    properties.getModel(), task.taskId(), System.currentTimeMillis() - start);
         }
         return imageResult;
     }
