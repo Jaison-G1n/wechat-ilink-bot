@@ -45,6 +45,10 @@ public class BotUserRepository {
         return users.stream().findFirst();
     }
 
+    public List<BotUserRecord> findAll() {
+        return jdbcTemplate.query("SELECT * FROM bot_user ORDER BY id", this::mapRow);
+    }
+
     public BotUserRecord upsertSeen(String ilinkUserId, String nickname) {
         MapSqlParameterSource params = new MapSqlParameterSource()
                 .addValue("ilinkUserId", ilinkUserId)
