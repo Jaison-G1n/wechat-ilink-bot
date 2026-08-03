@@ -97,7 +97,7 @@ class DailyContentServiceTests {
         AiParsedContent aiContent = new AiParsedContent(
                 "今日减脂餐分享", "今天做了低卡减脂餐，超级好吃！",
                 List.of("减脂", "健康饮食", "健身餐"), "减脂餐来了",
-                List.of("A healthy meal plate", "Cooking process", "Final dish"),
+                List.of("A healthy meal plate"),
                 List.of("步骤1", "步骤2"), "营养概要", "训练内容",
                 "视频脚本", "大家好，今天分享一道减脂餐",
                 List.of("分镜1", "分镜2"), "12:00", "", List.of());
@@ -108,7 +108,7 @@ class DailyContentServiceTests {
         var updated = new DailyContentPlanRecord(42L, 1L, "2026-07-27",
                 "今日减脂餐分享", "今天做了低卡减脂餐，超级好吃！",
                 "[\"减脂\",\"健康饮食\",\"健身餐\"]", "减脂餐来了",
-                "[\"A healthy meal plate\",\"Cooking process\",\"Final dish\"]",
+                "[\"A healthy meal plate\"]",
                 "[]", "[\"步骤1\",\"步骤2\"]", "{\"calories\":500}", "训练内容",
                 "视频脚本", "大家好，今天分享一道减脂餐",
                 "[\"分镜1\",\"分镜2\"]", "", "12:00", "new_key", "GENERATED", now, now, now);
@@ -119,6 +119,6 @@ class DailyContentServiceTests {
         assertThat(result.success()).isTrue();
         assertThat(result.contentTitle()).isEqualTo("今日减脂餐分享");
         assertThat(result.topicTags()).contains("减脂", "健康饮食", "健身餐");
-        assertThat(result.imagePrompts()).hasSize(3);
+        assertThat(result.imagePrompts()).hasSize(1);
     }
 }
