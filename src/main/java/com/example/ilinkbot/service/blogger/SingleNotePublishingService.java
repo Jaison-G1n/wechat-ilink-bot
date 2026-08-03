@@ -15,7 +15,6 @@ import com.example.ilinkbot.model.content.dto.GenerateContentRequest;
 import com.example.ilinkbot.service.content.DailyContentService;
 import com.example.ilinkbot.service.content.PublishDraftService;
 import com.example.ilinkbot.service.user.BotUserResolver;
-import com.example.ilinkbot.service.wechat.WechatInteractionService;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -49,7 +48,6 @@ public class SingleNotePublishingService {
     private final PublishDraftRepository publishDraftRepository;
     private final PublishDraftService publishDraftService;
     private final XiaohongshuMcpPublishService mcpPublishService;
-    private final WechatInteractionService wechatInteractionService;
 
     /** 生成一篇测试草稿并启动配图任务，不调用小红书 MCP。 */
     public SingleNoteWorkflowResult prepare(String ilinkUserId, String topic) {
@@ -158,39 +156,18 @@ public class SingleNotePublishingService {
             XiaohongshuPublishResult published = mcpPublishService.publish(
                     ilinkUserId, draft.draftId(), new XiaohongshuPublishOptions("公开可见", false, null, List.of()));
             if (!published.success()) {
-                notifyPublishResult(ilinkUserId,
-                        "单篇测试笔记发布失败：" + published.errorCode());
                 return SingleNoteWorkflowResult.failure(OP_CONFIRM,
                         published.errorCode(), published.errorMessage());
             }
             DraftResult finalDraft = publishDraftService.getDraft(ilinkUserId, draft.draftId());
-            notifyPublishResult(ilinkUserId, successNotice(draft.title(), published.publishedUrl()));
             log.info("流程=单篇测试笔记 步骤=MCP发布完成 draftId={} userHash={}",
                     draft.draftId(), mask(ilinkUserId));
             return result(OP_CONFIRM, finalDraft);
         } catch (RuntimeException exception) {
             log.warn("流程=单篇测试笔记 步骤=确认发布失败 userHash={} exceptionType={}",
                     mask(ilinkUserId), exception.getClass().getSimpleName());
-            notifyPublishResult(ilinkUserId, "单篇测试笔记发布失败，请稍后重试或查看服务日志");
             return SingleNoteWorkflowResult.failure(OP_CONFIRM, "TEST_NOTE_PUBLISH_FAILED", "测试笔记发布失败，请查看服务日志");
         }
-    }
-
-    /** 发布结果由服务直发微信，避免大模型后续回复失败时用户收不到任何反馈。 */
-    private void notifyPublishResult(String ilinkUserId, String text) {
-        try {
-            wechatInteractionService.sendText(ilinkUserId, text);
-        } catch (RuntimeException exception) {
-            log.warn("单篇测试笔记发布结果通知发送失败 userHash={} 原因={}",
-                    mask(ilinkUserId), exception.getMessage());
-        }
-    }
-
-    private String successNotice(String title, String publishedUrl) {
-        String base = StringUtils.hasText(title)
-                ? "单篇测试笔记发布成功：" + title
-                : "单篇测试笔记发布成功";
-        return StringUtils.hasText(publishedUrl) ? base + "\n链接：" + publishedUrl : base;
     }
 
     private DraftResult loadDraft(String ilinkUserId, Long draftId) {
