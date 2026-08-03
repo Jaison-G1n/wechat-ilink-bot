@@ -1,7 +1,6 @@
 package com.example.ilinkbot.tools.health;
 
 import com.example.ilinkbot.db.enums.ReminderRecurrenceType;
-import com.example.ilinkbot.model.date.DateResult;
 import com.example.ilinkbot.model.reminder.ReminderListResp;
 import com.example.ilinkbot.model.reminder.ReminderRequest;
 import com.example.ilinkbot.model.reminder.ReminderResp;
