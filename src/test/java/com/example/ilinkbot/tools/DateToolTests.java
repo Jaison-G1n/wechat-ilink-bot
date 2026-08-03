@@ -34,11 +34,12 @@ class DateToolTests {
     void springAiCallbackParsesExpressionAndReturnsStructuredDate(CapturedOutput output) throws Exception {
         DateService dateService = mock(DateService.class);
         when(dateService.resolve("明天")).thenReturn(
-                DateResult.success("明天", "2026-07-24", "星期五", "Asia/Shanghai"));
+                DateResult.success("明天", "2026-07-24", "08:00", "星期五", "Asia/Shanghai"));
         JsonNode result = objectMapper.readTree(
                 callback(new DateTool(dateService)).call("{\"expression\":\"明天\"}"));
         assertThat(result.path("success").asBoolean()).isTrue();
         assertThat(result.path("date").asText()).isEqualTo("2026-07-24");
+        assertThat(result.path("time").asText()).isEqualTo("08:00");
         assertThat(result.path("dayOfWeek").asText()).isEqualTo("星期五");
         verify(dateService).resolve("明天");
         assertThat(output).contains("Spring AI date tool completed success=true errorCode=none");

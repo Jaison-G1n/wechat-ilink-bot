@@ -18,6 +18,8 @@ class FastTextRouteClassifierTests {
         assertThat(classifier.classify("南京天气怎么样")).isEqualTo(FastTextRoute.TOOL_AGENT);
         assertThat(classifier.classify("提醒我晚上运动")).isEqualTo(FastTextRoute.TOOL_AGENT);
         assertThat(classifier.classify("记录刚才跑步30分钟")).isEqualTo(FastTextRoute.TOOL_AGENT);
+        assertThat(classifier.classify("查看我的笔记数据")).isEqualTo(FastTextRoute.TOOL_AGENT);
+        assertThat(classifier.classify("小红书笔记流量怎么样")).isEqualTo(FastTextRoute.TOOL_AGENT);
     }
 
     @Test

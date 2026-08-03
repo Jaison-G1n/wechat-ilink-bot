@@ -10,6 +10,7 @@ import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.time.temporal.TemporalAdjusters;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -22,6 +23,7 @@ public class DateService {
     public static final String UNSUPPORTED_DATE_EXPRESSION = "UNSUPPORTED_DATE_EXPRESSION";
     public static final ZoneId DEFAULT_ZONE = ZoneId.of("Asia/Shanghai");
     private static final DateTimeFormatter CHINESE_DATE_FORMATTER = DateTimeFormatter.ofPattern("uuuu年M月d日");
+    private static final DateTimeFormatter TIME_FORMAT = DateTimeFormatter.ofPattern("HH:mm");
     private static final Pattern ISO_DATE = Pattern.compile("^\\d{4}-\\d{2}-\\d{2}$");
     private static final Pattern CHINESE_DATE = Pattern.compile("^\\d{4}年\\d{1,2}月\\d{1,2}日$");
     private static final Pattern EXPLICIT_WEEKDAY = Pattern.compile(
@@ -35,6 +37,8 @@ public class DateService {
             "今日", 0, "明天", 1, "后天", 2, "大后天", 3);
     private static final Map<String, Integer> WEEK_OFFSETS = Map.of(
             "上上周", -2, "上周", -1, "本周", 0, "这周", 0, "下周", 1, "下下周", 2);
+    private static final Set<String> CURRENT_TIME_EXPRESSIONS = Set.of(
+            "现在", "现在几点", "现在时间", "当前时间");
     private final Clock clock;
     @Autowired
     public DateService() {
@@ -65,6 +69,10 @@ public class DateService {
             LocalDateTime target = nowDateTime.plusHours(hours);
             return fullTimeSuccess(normalized, target);
         }
+        // 2.5 当前时刻（现在几点/当前时间）
+        if (CURRENT_TIME_EXPRESSIONS.contains(normalized)) {
+            return fullTimeSuccess(normalized, nowDateTime);
+        }
         // 3. 原有相对天数（今天/明天）
         Integer relativeOffset = RELATIVE_DAY_OFFSETS.get(normalized);
         if (relativeOffset != null) {
@@ -94,7 +102,7 @@ public class DateService {
             return fullTimeSuccess(normalized, targetDay);
         }
         return DateResult.failure(normalized, UNSUPPORTED_DATE_EXPRESSION,
-                "不支持该时间表达式，支持：今天、明天、3分钟后、2小时后、2026-07-27、下周一");
+                "不支持该时间表达式，支持：今天、明天、现在几点、3分钟后、2小时后、2026-07-27、下周一");
     }
     private LocalDate parseAbsoluteDate(String expression) {
         try {
@@ -128,8 +136,9 @@ public class DateService {
     // 返回完整带时分秒的日期结果
     private DateResult fullTimeSuccess(String expression, LocalDateTime dateTime) {
         String dateStr = dateTime.format(DateTimeFormatter.ISO_LOCAL_DATE);
+        String time = dateTime.format(TIME_FORMAT);
         String week = chineseDayOfWeek(dateTime.getDayOfWeek());
-        return DateResult.success(expression, dateStr, week, DEFAULT_ZONE.getId());
+        return DateResult.success(expression, dateStr, time, week, DEFAULT_ZONE.getId());
     }
     private String chineseDayOfWeek(DayOfWeek dayOfWeek) {
         return switch (dayOfWeek) {

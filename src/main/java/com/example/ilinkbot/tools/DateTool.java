@@ -18,9 +18,10 @@ public class DateTool {
 
     /**
      * 解析用户指定的相对日期、时分偏移、星期表达式或绝对日期。
-     * 支持：今天、明天、3分钟后、1小时后、本周周五、下周一、2026-07-25、2026年7月25日
+     * 支持：今天、明天、现在几点/当前时间、3分钟后、1小时后、本周周五、下周一、2026-07-25、2026年7月25日。
+     * 返回结果含 date（YYYY-MM-DD）和 time（HH:mm），时间必须来自本工具，禁止自行推算。
      */
-    @Tool(name = NAME, description = "查询或计算完整日期时间。用户询问今天、明天、X分钟后、X小时后、本周/下周某天、指定年月日时必须调用，禁止自行推算时间。")
+    @Tool(name = NAME, description = "查询或计算完整日期时间。用户询问今天、明天、现在几点/当前时间、X分钟后、X小时后、本周/下周某天、指定年月日时必须调用，禁止自行推算时间。返回结果含 date（YYYY-MM-DD）和 time（HH:mm）。")
     public DateResult resolveDate(
             @ToolParam(description = "时间表达式，示例：今天、5分钟后、2小时后、下周一、2026-07-25")
             String expression) {
