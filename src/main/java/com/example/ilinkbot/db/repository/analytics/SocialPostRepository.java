@@ -56,6 +56,16 @@ public class SocialPostRepository {
                 """, Map.of("draftId", draftId), this::mapRow);
     }
 
+    /** 按小红书笔记 ID（出现在 explore 链接中）匹配已登记帖子。 */
+    public Optional<SocialPostRecord> findByUserIdAndNoteId(long userId, String noteId) {
+        return jdbc.query("""
+                SELECT * FROM social_post
+                WHERE user_id=:userId AND post_url LIKE :pattern
+                ORDER BY id DESC LIMIT 1
+                """, Map.of("userId", userId, "pattern", "%/explore/" + noteId + "%"), this::mapRow)
+                .stream().findFirst();
+    }
+
     private SocialPostRecord mapRow(ResultSet rs, int rowNum) throws SQLException {
         return new SocialPostRecord(
                 rs.getLong("id"),

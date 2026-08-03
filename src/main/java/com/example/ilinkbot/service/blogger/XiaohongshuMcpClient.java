@@ -29,6 +29,11 @@ public class XiaohongshuMcpClient {
     }
 
     public String publishContent(String toolName, ObjectNode arguments) {
+        return callTool(toolName, arguments);
+    }
+
+    /** 通用 MCP tools/call 调用，返回工具输出的文本结果。 */
+    public String callTool(String toolName, ObjectNode arguments) {
         ObjectNode requestBody = objectMapper.createObjectNode();
         requestBody.put("jsonrpc", "2.0");
         requestBody.put("id", UUID.randomUUID().toString());
@@ -56,6 +61,11 @@ public class XiaohongshuMcpClient {
             Thread.currentThread().interrupt();
             throw new IllegalStateException("XHS_MCP_INTERRUPTED", exception);
         }
+    }
+
+    /** 获取当前登录用户主页（含笔记列表与各笔记互动数据），返回 JSON 文本。 */
+    public String getMyProfile() {
+        return callTool("get_my_profile", objectMapper.createObjectNode());
     }
 
     private String extractToolText(String body) throws IOException {

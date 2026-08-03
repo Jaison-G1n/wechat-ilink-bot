@@ -17,6 +17,7 @@ import com.example.ilinkbot.tools.WeatherTool;
 import com.example.ilinkbot.tools.health.WorkoutPlanTool;
 import com.example.ilinkbot.tools.blogger.WeeklyHealthPublishingTool;
 import com.example.ilinkbot.tools.blogger.SingleNotePublishingTool;
+import com.example.ilinkbot.tools.blogger.MyNoteAnalyticsTool;
 import java.lang.reflect.Method;
 import java.lang.reflect.RecordComponent;
 import java.util.ArrayList;
@@ -34,7 +35,7 @@ class ToolRegistrationContractTests {
             EnergyInTool.class, PantryTool.class, RecipeTool.class, GroceryTool.class,
             NutritionTool.class, EnergyOutTool.class, WorkoutPlanTool.class,
             ActivityRecordTool.class, ExerciseSummaryTool.class, WeeklyHealthPublishingTool.class,
-            SingleNotePublishingTool.class);
+            SingleNotePublishingTool.class, MyNoteAnalyticsTool.class);
 
     @Test
     void centralAgentRegistersEveryExpectedToolExactlyOnce() {
