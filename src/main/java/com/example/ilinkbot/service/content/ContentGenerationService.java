@@ -33,9 +33,7 @@ public class ContentGenerationService {
               "topicTags": ["标签1", "标签2", "标签3", "标签4", "标签5"],
               "coverCopy": "封面文案（10字以内）",
               "imagePrompts": [
-                "第1张配图的AI绘画提示词（英文，描述画面构图、光线、风格）",
-                "第2张配图的AI绘画提示词",
-                "第3张配图的AI绘画提示词"
+                "配图的AI绘画提示词（英文，描述画面构图、光线、风格）"
               ],
               "dishSteps": ["步骤1", "步骤2", "步骤3"],
               "nutritionSummary": "营养概要描述",

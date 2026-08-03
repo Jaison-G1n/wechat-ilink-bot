@@ -44,7 +44,7 @@ class DraftMediaGenerationNotificationTests {
         when(wechatInteractionService.sendTextWithResult("wx-user", confirmationNotice()))
                 .thenReturn(true);
 
-        service.notifyMediaReady("wx-user", draft(21L), 3);
+        service.notifyMediaReady("wx-user", draft(21L), 1);
 
         verify(wechatInteractionService).sendTextWithResult("wx-user", confirmationNotice());
     }
@@ -69,6 +69,6 @@ class DraftMediaGenerationNotificationTests {
     }
 
     private String confirmationNotice() {
-        return "配图已生成（共3张），可以确认发布了。\n回复“确认立即发布”即可发布到小红书。";
+        return "配图已生成（共1张），可以确认发布了。\n回复“确认立即发布”即可发布到小红书。";
     }
 }

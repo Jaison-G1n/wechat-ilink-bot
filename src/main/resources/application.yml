@@ -322,14 +322,13 @@ image-generation:
     enabled: true
     api-key: ${DASHSCOPE_API_KEY:}
     workspace-host: ${DASHSCOPE_WORKSPACE_HOST:}
-    model: wanx-v1
-    submit-path: /api/v1/services/aigc/text2image/image-synthesis
+    model: qwen-image-2.0-pro
+    submit-path: /api/v1/services/aigc/multimodal-generation/generation
     task-path-prefix: /api/v1/tasks/
     poll-interval: 2s
     task-timeout: 120s
     connect-timeout: 10s
     download-timeout: 30s
-    default-style: "<auto>"
     default-size: "1024*1024"
     default-count: 1
     default-negative-prompt: "低质量，模糊，畸形，错误比例，多余肢体，文字水印"

@@ -36,8 +36,6 @@ public class ImageGenerationModelProperties {
 
     private Duration downloadTimeout = Duration.ofSeconds(30);
 
-    private String defaultStyle = "<auto>";
-
     private String defaultSize = "1024*1024";
 
     private int defaultCount = 1;
