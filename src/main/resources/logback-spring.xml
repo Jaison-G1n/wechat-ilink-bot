@@ -12,4 +12,7 @@
     <root level="INFO">
         <appender-ref ref="CONSOLE"/>
     </root>
+
+    <!-- iLink SDK 的 HTTP 轮询重试日志较吵，仅保留 ERROR 级别 -->
+    <logger name="com.github.wechat.ilink.sdk.core.http.HttpClientFacade" level="ERROR"/>
 </configuration>

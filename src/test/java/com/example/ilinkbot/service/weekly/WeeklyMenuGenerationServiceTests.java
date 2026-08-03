@@ -29,4 +29,24 @@ class WeeklyMenuGenerationServiceTests {
         assertThat(result.days().get(6).date()).isEqualTo(LocalDate.of(2026, 8, 9));
         assertThat(result.days()).allSatisfy(day -> assertThat(day.menu()).isNotEmpty());
     }
+
+    @Test
+    void promptIncludesExplicitJsonStructureExampleWithZeroPaddedDates() {
+        ChatModel chatModel = mock(ChatModel.class);
+        when(chatModel.call(any(Prompt.class))).thenAnswer(invocation -> {
+            Prompt prompt = invocation.getArgument(0);
+            assertThat(prompt.getContents())
+                    .contains("必须返回如下结构的 JSON")
+                    .contains("\"date\": \"2026-08-03\"")
+                    .contains("\"quantity\": 200")
+                    .contains("月日必须补零");
+            throw new RuntimeException("captured");
+        });
+
+        WeeklyMenuGenerationService service = new WeeklyMenuGenerationService(chatModel);
+        var result = service.generate(LocalDate.of(2026, 8, 3), 1,
+                new BigDecimal("200"), "不吃辣", List.of());
+
+        assertThat(result.success()).isTrue();
+    }
 }
