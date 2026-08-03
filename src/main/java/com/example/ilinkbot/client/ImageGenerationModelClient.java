@@ -50,6 +50,8 @@ public class ImageGenerationModelClient {
 
     public static final String ERROR_TASK_FAILED = "IMAGE_GENERATION_TASK_FAILED";
 
+    private static final int MAX_ATTEMPTS = 3;
+
     private final ObjectMapper objectMapper;
 
     /**
@@ -58,6 +60,20 @@ public class ImageGenerationModelClient {
      */
     public ImageGenerationTaskResult generate(String prompt, String requestedSize, ImageGenerationModelProperties properties) {
         long start = System.currentTimeMillis();
+        for (int attempt = 1; ; attempt++) {
+            ImageGenerationTaskResult result = generateOnce(prompt, requestedSize, properties, start);
+            if (result.success() || attempt >= MAX_ATTEMPTS || !isRetryable(result.errorCode())) {
+                return result;
+            }
+            long backoff = backoffMillis(attempt);
+            log.warn("生图请求可重试失败 errorCode={} 第{}/{}次重试 backoff={}ms",
+                    result.errorCode(), attempt, MAX_ATTEMPTS, backoff);
+            sleepQuietly(backoff);
+        }
+    }
+
+    private ImageGenerationTaskResult generateOnce(String prompt, String requestedSize,
+            ImageGenerationModelProperties properties, long start) {
         try {
             HttpClient httpClient = newHttpClient(properties.getConnectTimeout());
             String body = objectMapper.writeValueAsString(generationBody(prompt, requestedSize, properties));
@@ -99,6 +115,26 @@ public class ImageGenerationModelClient {
         } catch (RuntimeException e) {
             log.error("生图请求异常 promptLength={}", prompt.length(), e);
             return ImageGenerationTaskResult.failure(null, null, ERROR_INVALID_RESPONSE, "invalid response", null);
+        }
+    }
+
+    /** 限流（429）和 5xx 服务端错误属于瞬时失败，值得重试；参数错误、鉴权和超时不做重试。 */
+    boolean isRetryable(String errorCode) {
+        return ERROR_RATE_LIMITED.equals(errorCode) || ERROR_SERVER.equals(errorCode);
+    }
+
+    long backoffMillis(int attempt) {
+        return switch (attempt) {
+            case 1 -> 2_000L;
+            default -> 4_000L;
+        };
+    }
+
+    private void sleepQuietly(long millis) {
+        try {
+            Thread.sleep(millis);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
         }
     }
 
