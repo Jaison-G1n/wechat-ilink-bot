@@ -62,7 +62,9 @@ public class WeeklyMenuGenerationService {
             WeeklyMenuResponse response = parseResponse(raw);
             WeeklyMenuGenerationResult result = validateAndMap(response, weekStart);
             if (!result.success()) {
-                log.warn("流程=周计划 步骤=模型菜单结构无效 错误码={}，改用本地降级菜单", result.errorCode());
+                log.warn("流程=周计划 步骤=模型菜单结构无效 错误码={} 原因={}，改用本地降级菜单",
+                        result.errorCode(), result.errorMessage());
+                log.warn("流程=周计划 步骤=模型原始返回（截断）={}", summarizeRaw(raw));
                 return fallbackMenu(weekStart, peopleCount, dietaryRestrictions);
             }
             log.info("流程=周计划 步骤=专用七天菜单模型完成 模型={} 成功={} 天数={} 耗时={}ms",
@@ -150,14 +152,35 @@ public class WeeklyMenuGenerationService {
                 饮食限制：%s
                 已有食材：%s
 
+                必须返回如下结构的 JSON（只允许这一种结构，不要输出其它文字、不要使用 Markdown）：
+                {
+                  "days": [
+                    {
+                      "date": "%s",
+                      "menu": [
+                        {
+                          "name": "菜名",
+                          "type": "荤菜",
+                          "ingredients": [
+                            {"name": "食材一", "quantity": 200, "unit": "克"},
+                            {"name": "食材二", "quantity": 1.5, "unit": "毫升"}
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+
                 严格要求：
-                1. days 必须恰好有 7 项，日期从周一开始连续递增，格式 YYYY-MM-DD。
+                1. days 必须恰好有 7 项，date 严格使用 YYYY-MM-DD 格式、月日必须补零
+                   （如 2026-08-03，不要写成 2026-8-3），日期从 %s 开始连续递增。
                 2. 每天设计 2 至 4 道适合发布到小红书的家常菜，七天尽量不重复。
-                3. 每道菜必须列出明确食材、数字用量和单位，优先使用克、毫升或个。
+                3. 每道菜的 ingredients 至少 2 项，quantity 必须是正数，unit 使用 克、毫升或个。
                 4. 预算只用于控制菜品档次，不计算价格、热量和营养，不输出采购清单。
-                5. 不要解释，不要调用工具，只返回结构化响应。
+                5. 不要解释，不要调用工具，只返回上面结构的 JSON。
                 """.formatted(weekStart, peopleCount, budget,
-                StringUtils.hasText(dietaryRestrictions) ? dietaryRestrictions : "无", pantryText);
+                StringUtils.hasText(dietaryRestrictions) ? dietaryRestrictions : "无", pantryText,
+                weekStart, weekStart);
     }
 
     private long elapsedMillis(long startedAt) {
@@ -241,6 +264,19 @@ public class WeeklyMenuGenerationService {
         String sanitized = message.replaceAll("(?i)(api[-_ ]?key|authorization|bearer)\\s*[:=]\\s*[^\\s,;]+",
                 "$1=[REDACTED]");
         return sanitized.length() <= 180 ? sanitized : sanitized.substring(0, 180) + "...";
+    }
+
+    /** 模型原始返回只保留首尾，避免超长 JSON 刷屏。 */
+    private String summarizeRaw(String raw) {
+        if (!StringUtils.hasText(raw)) {
+            return "(空)";
+        }
+        String text = raw.trim();
+        if (text.length() <= 1200) {
+            return text;
+        }
+        return text.substring(0, 600) + "\n...[中间省略 " + (text.length() - 1200) + " 字符]...\n"
+                + text.substring(text.length() - 600);
     }
 
     private record IngredientTemplate(String name, BigDecimal quantity, String unit) {
