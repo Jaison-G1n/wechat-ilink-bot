@@ -12,7 +12,7 @@ public class XiaohongshuMcpProperties {
     private boolean enabled;
     private String url = "http://localhost:18060/mcp";
     private String mediaDirectory = "./data/xiaohongshu-media";
-    private Duration requestTimeout = Duration.ofSeconds(180);
+    private Duration requestTimeout = Duration.ofSeconds(300);
     private String publishToolName = "publish_content";
     private long maxImageBytes = 20 * 1024 * 1024;
 }
