@@ -21,9 +21,16 @@ class ImageGenerationModelClientTests {
     }
 
     @Test
-    void backoffEscalatesThenStaysBounded() {
-        assertThat(client.backoffMillis(1)).isEqualTo(2_000L);
-        assertThat(client.backoffMillis(2)).isEqualTo(4_000L);
-        assertThat(client.backoffMillis(3)).isEqualTo(4_000L);
+    void rateLimitBackoffWaitsLongEnoughToCrossMinuteWindow() {
+        assertThat(client.rateLimitBackoffMillis(1)).isEqualTo(30_000L);
+        assertThat(client.rateLimitBackoffMillis(2)).isEqualTo(60_000L);
+        assertThat(client.rateLimitBackoffMillis(3)).isEqualTo(60_000L);
+    }
+
+    @Test
+    void serverBackoffEscalatesThenStaysBounded() {
+        assertThat(client.serverBackoffMillis(1)).isEqualTo(2_000L);
+        assertThat(client.serverBackoffMillis(2)).isEqualTo(4_000L);
+        assertThat(client.serverBackoffMillis(3)).isEqualTo(4_000L);
     }
 }

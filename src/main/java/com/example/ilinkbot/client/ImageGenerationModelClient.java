@@ -52,6 +52,14 @@ public class ImageGenerationModelClient {
 
     private static final int MAX_ATTEMPTS = 3;
 
+    private static final long RATE_LIMIT_BACKOFF_MS = 30_000L;
+
+    private static final long RATE_LIMIT_BACKOFF_RETRY_MS = 60_000L;
+
+    private static final long SERVER_BACKOFF_MS = 2_000L;
+
+    private static final long SERVER_BACKOFF_RETRY_MS = 4_000L;
+
     private final ObjectMapper objectMapper;
 
     /**
@@ -65,9 +73,10 @@ public class ImageGenerationModelClient {
             if (result.success() || attempt >= MAX_ATTEMPTS || !isRetryable(result.errorCode())) {
                 return result;
             }
-            long backoff = backoffMillis(attempt);
-            log.warn("生图请求可重试失败 errorCode={} 第{}/{}次重试 backoff={}ms",
-                    result.errorCode(), attempt, MAX_ATTEMPTS, backoff);
+            boolean rateLimited = ERROR_RATE_LIMITED.equals(result.errorCode());
+            long backoff = rateLimited ? rateLimitBackoffMillis(attempt) : serverBackoffMillis(attempt);
+            log.warn("生图请求可重试失败 errorCode={} 第{}/{}次重试 backoff={}ms 原因={}",
+                    result.errorCode(), attempt, MAX_ATTEMPTS, backoff, result.errorMessage());
             sleepQuietly(backoff);
         }
     }
@@ -123,11 +132,14 @@ public class ImageGenerationModelClient {
         return ERROR_RATE_LIMITED.equals(errorCode) || ERROR_SERVER.equals(errorCode);
     }
 
-    long backoffMillis(int attempt) {
-        return switch (attempt) {
-            case 1 -> 2_000L;
-            default -> 4_000L;
-        };
+    /** 限流（429/Throttling.RateQuota）通常按分钟窗口计数，需要等较久才能恢复。 */
+    long rateLimitBackoffMillis(int attempt) {
+        return attempt == 1 ? RATE_LIMIT_BACKOFF_MS : RATE_LIMIT_BACKOFF_RETRY_MS;
+    }
+
+    /** 5xx 服务端错误一般恢复较快，短暂退避即可。 */
+    long serverBackoffMillis(int attempt) {
+        return attempt == 1 ? SERVER_BACKOFF_MS : SERVER_BACKOFF_RETRY_MS;
     }
 
     private void sleepQuietly(long millis) {
