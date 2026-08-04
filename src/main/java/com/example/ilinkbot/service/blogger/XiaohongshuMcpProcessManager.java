@@ -72,11 +72,13 @@ public class XiaohongshuMcpProcessManager {
         Path target = Path.of(path);
         if (Files.isDirectory(target)) {
             // Go 项目目录：go run .，-port 参数保证监听配置端口
-            ProcessBuilder builder = new ProcessBuilder("go", "run", ".", "-port", ":" + port);
+            ProcessBuilder builder = new ProcessBuilder("go", "run", ".",
+                    "-port", ":" + port, "-headless", String.valueOf(properties.isProcessHeadless()));
             builder.directory(target.toFile());
             return builder;
         }
-        ProcessBuilder builder = new ProcessBuilder(target.toAbsolutePath().toString(), "-port", ":" + port);
+        ProcessBuilder builder = new ProcessBuilder(target.toAbsolutePath().toString(),
+                "-port", ":" + port, "-headless", String.valueOf(properties.isProcessHeadless()));
         Path parent = target.toAbsolutePath().getParent();
         if (parent != null) {
             builder.directory(parent.toFile());

@@ -28,6 +28,9 @@ public class XiaohongshuMcpProperties {
     /** 自启动后等待端口就绪的超时。 */
     private Duration processStartupTimeout = Duration.ofSeconds(60);
 
+    /** MCP 浏览器是否无头运行；false 时显示浏览器窗口（可见小红书输入/发布过程）。 */
+    private boolean processHeadless;
+
     /** 应用启动时检查小红书登录态，未登录则把二维码推送到微信。 */
     private boolean loginMonitorEnabled;
 }
