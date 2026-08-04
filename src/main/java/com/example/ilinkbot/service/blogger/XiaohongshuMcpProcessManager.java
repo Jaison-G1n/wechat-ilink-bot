@@ -62,7 +62,9 @@ public class XiaohongshuMcpProcessManager {
                 log.warn("xiaohongshu-mcp 启动超时（{}s），端口 {} 未监听", timeoutSeconds(), port);
             }
         } catch (IOException exception) {
-            log.error("xiaohongshu-mcp 自启动失败 path={} 原因={}", path, exception.getMessage());
+            log.error("xiaohongshu-mcp 自启动失败 path={} 原因={}"
+                    + "（若指向 Go 项目目录但系统没有 go 命令，请把 xiaohongshu.mcp.process-path 改为编译好的可执行文件，如 xxx-windows-amd64.exe）",
+                    path, exception.getMessage());
         }
     }
 
