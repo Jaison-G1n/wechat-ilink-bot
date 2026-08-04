@@ -60,6 +60,22 @@ class MyNoteMetricsServiceTests {
             }
             """;
 
+    private static final String DETAIL_JSON = """
+            {
+              "feed_id": "note-1",
+              "data": {
+                "note": {
+                  "interactInfo": {
+                    "likedCount": "999",
+                    "collectedCount": "88",
+                    "commentCount": "7",
+                    "sharedCount": "3"
+                  }
+                }
+              }
+            }
+            """;
+
     private XiaohongshuMcpProperties properties;
     private XiaohongshuMcpClient mcpClient;
     private BotUserResolver userResolver;
@@ -80,6 +96,7 @@ class MyNoteMetricsServiceTests {
         when(properties.isEnabled()).thenReturn(true);
         when(userResolver.requireDatabaseUserId("wx-user")).thenReturn(7L);
         when(mcpClient.getMyProfile()).thenReturn(PROFILE_JSON);
+        when(mcpClient.getFeedDetail(anyString(), anyString())).thenReturn(DETAIL_JSON);
         when(socialPostRepository.findByUserIdAndNoteId(anyLong(), anyString()))
                 .thenReturn(Optional.empty());
         when(analyticsService.registerPublishedPost(anyString(), any(), anyString(), anyString()))
@@ -99,10 +116,13 @@ class MyNoteMetricsServiceTests {
         assertThat(result.success()).isTrue();
         assertThat(result.noteCount()).isEqualTo(3);
         assertThat(result.notes().get(0).title()).isEqualTo("减脂餐Day1");
-        assertThat(result.notes().get(0).likeCount()).isEqualTo(123);
+        assertThat(result.notes().get(0).likeCount()).isEqualTo(999);
+        assertThat(result.notes().get(0).collectCount()).isEqualTo(88);
+        assertThat(result.notes().get(0).commentCount()).isEqualTo(7);
+        assertThat(result.notes().get(0).shareCount()).isEqualTo(3);
         assertThat(result.notes().get(0).noteUrl()).startsWith("https://www.xiaohongshu.com/explore/note-1");
-        assertThat(result.notes().get(1).likeCount()).isEqualTo(12_000);
-        assertThat(result.notes().get(1).collectCount()).isEqualTo(3_500);
+        assertThat(result.notes().get(1).likeCount()).isEqualTo(999);
+        assertThat(result.notes().get(1).collectCount()).isEqualTo(88);
         verify(analyticsService, org.mockito.Mockito.times(3))
                 .registerPublishedPost(anyString(), any(), anyString(), anyString());
         verify(analyticsService, org.mockito.Mockito.times(3))
@@ -126,6 +146,20 @@ class MyNoteMetricsServiceTests {
         assertThat(result.success()).isFalse();
         assertThat(result.errorCode()).isEqualTo("XHS_MCP_DISABLED");
         verify(mcpClient, never()).getMyProfile();
+    }
+
+    @Test
+    void fallsBackToProfileCountsWhenDetailFetchFails() {
+        when(mcpClient.getFeedDetail(anyString(), anyString()))
+                .thenThrow(new RuntimeException("mcp down"));
+
+        MyNoteTrafficResult result = service.queryMyNoteMetrics("wx-user", null);
+
+        assertThat(result.success()).isTrue();
+        assertThat(result.notes().get(0).likeCount()).isEqualTo(123);
+        assertThat(result.notes().get(0).collectCount()).isEqualTo(45);
+        assertThat(result.notes().get(0).commentCount()).isEqualTo(6);
+        assertThat(result.notes().get(0).shareCount()).isEqualTo(2);
     }
 
     @Test
