@@ -27,7 +27,8 @@ public class FastTextRouteClassifier {
                 || (containsAny(text, "笔记", "小红书") && containsAny(text, "发", "发布"))) {
             return true;
         }
-        if (containsAny(text, "笔记数据", "笔记流量", "流量数据", "笔记分析", "账号数据")) {
+        if (containsAny(text, "笔记数据", "笔记流量", "流量数据", "笔记分析", "账号数据",
+                "数据报告", "笔记报告", "数据日报", "数据周报")) {
             return true;
         }
         if ((containsAny(text, "一周", "周计划")

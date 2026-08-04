@@ -17,6 +17,7 @@ import com.example.ilinkbot.tools.health.WorkoutPlanTool;
 import com.example.ilinkbot.tools.blogger.WeeklyHealthPublishingTool;
 import com.example.ilinkbot.tools.blogger.SingleNotePublishingTool;
 import com.example.ilinkbot.tools.blogger.MyNoteAnalyticsTool;
+import com.example.ilinkbot.tools.blogger.NoteMetricsReportTool;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.client.advisor.ToolCallingAdvisor;
 import org.springframework.ai.openai.OpenAiChatOptions;
@@ -61,6 +62,7 @@ public class SpringAiChatConfig {
             WeeklyHealthPublishingTool weeklyHealthPublishingTool,
             SingleNotePublishingTool singleNotePublishingTool,
             MyNoteAnalyticsTool myNoteAnalyticsTool,
+            NoteMetricsReportTool noteMetricsReportTool,
             AgentLoopGuard agentLoopGuard
     ) {
         return builder.clone()
@@ -74,7 +76,8 @@ public class SpringAiChatConfig {
                 .defaultTools(weatherTool, dateTool, reminderTool, healthProfileTool,
                         energyInTool, pantryTool, recipeTool, groceryTool, nutritionTool,
                         energyOutTool, workoutPlanTool, activityRecordTool, exerciseSummaryTool,
-                        weeklyHealthPublishingTool, singleNotePublishingTool, myNoteAnalyticsTool)
+                        weeklyHealthPublishingTool, singleNotePublishingTool, myNoteAnalyticsTool,
+                        noteMetricsReportTool)
                 .build();
     }
 }

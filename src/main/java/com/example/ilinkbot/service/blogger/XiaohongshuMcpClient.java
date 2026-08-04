@@ -68,6 +68,14 @@ public class XiaohongshuMcpClient {
         return callTool("get_my_profile", objectMapper.createObjectNode());
     }
 
+    /** 获取单篇笔记详情（含准确互动数据），返回 JSON 文本。 */
+    public String getFeedDetail(String feedId, String xsecToken) {
+        ObjectNode arguments = objectMapper.createObjectNode();
+        arguments.put("feed_id", feedId);
+        arguments.put("xsec_token", xsecToken == null ? "" : xsecToken);
+        return callTool("get_feed_detail", arguments);
+    }
+
     private String extractToolText(String body) throws IOException {
         JsonNode root = objectMapper.readTree(body);
         if (root.hasNonNull("error")) {

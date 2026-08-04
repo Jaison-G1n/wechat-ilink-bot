@@ -29,6 +29,7 @@ public class MyNoteMetricsService {
 
     private static final int DEFAULT_LIMIT = 10;
     private static final int MAX_LIMIT = 30;
+    private static final int MAX_DETAIL_FETCHES = 10;
 
     private final XiaohongshuMcpProperties properties;
     private final XiaohongshuMcpClient mcpClient;
@@ -94,16 +95,46 @@ public class MyNoteMetricsService {
             String xsecToken = feed.path("xsecToken").asText("");
             String url = "https://www.xiaohongshu.com/explore/" + noteId
                     + (StringUtils.hasText(xsecToken) ? "?xsec_token=" + xsecToken : "");
-            notes.add(new MyNoteMetrics(
+            MyNoteMetrics note = new MyNoteMetrics(
                     noteId,
                     noteCard.path("displayTitle").asText(""),
                     url,
                     parseCount(interact.path("likedCount").asText("")),
                     parseCount(interact.path("collectedCount").asText("")),
                     parseCount(interact.path("commentCount").asText("")),
-                    parseCount(interact.path("sharedCount").asText(""))));
+                    parseCount(interact.path("sharedCount").asText("")));
+            notes.add(notes.size() < MAX_DETAIL_FETCHES
+                    ? enrichFromDetail(note, xsecToken)
+                    : note);
         }
         return notes;
+    }
+
+    /**
+     * 个人主页卡片只提供点赞数，收藏/评论/分享为空；
+     * 用笔记详情页的 interactInfo 补齐准确数据（最多 MAX_DETAIL_FETCHES 篇，避免拖慢响应）。
+     */
+    private MyNoteMetrics enrichFromDetail(MyNoteMetrics note, String xsecToken) {
+        if (!StringUtils.hasText(xsecToken)) {
+            return note;
+        }
+        try {
+            String detailRaw = mcpClient.getFeedDetail(note.noteId(), xsecToken);
+            JsonNode interact = objectMapper.readTree(detailRaw)
+                    .path("data").path("note").path("interactInfo");
+            return new MyNoteMetrics(
+                    note.noteId(),
+                    note.title(),
+                    note.noteUrl(),
+                    parseCount(interact.path("likedCount").asText("")),
+                    parseCount(interact.path("collectedCount").asText("")),
+                    parseCount(interact.path("commentCount").asText("")),
+                    parseCount(interact.path("sharedCount").asText("")));
+        } catch (Exception exception) {
+            log.warn("笔记详情互动数据获取失败 noteId={} 原因={}，使用主页数据",
+                    note.noteId(), exception.getMessage());
+            return note;
+        }
     }
 
     /** 兼容 "123" 与 "1.2万"/"3.5千" 两种计数格式。 */
