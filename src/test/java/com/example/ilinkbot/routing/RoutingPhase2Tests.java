@@ -24,4 +24,13 @@ class RoutingPhase2Tests {
         assertThat(decision.skillCode()).isEqualTo("XIAOHONGSHU_PUBLISH");
         assertThat(decision.actionCode()).isEqualTo("PREPARE_NOTE");
     }
+
+    @Test
+    void singleNoteEditRoutesToPublishSkill() {
+        RouteDecision title = router.classify("把标题改成减脂早餐");
+        assertThat(title.skillCode()).isEqualTo("XIAOHONGSHU_PUBLISH");
+        assertThat(title.actionCode()).isEqualTo("UPDATE_TITLE");
+        assertThat(router.classify("重新生成正文").actionCode()).isEqualTo("REGENERATE_BODY");
+        assertThat(router.classify("查看草稿").actionCode()).isEqualTo("VIEW_NOTE");
+    }
 }

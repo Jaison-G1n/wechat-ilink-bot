@@ -37,6 +37,11 @@ public class RuleBasedSkillRouter {
             return xhs;
         }
 
+        RouteDecision xhsEdit = singleNoteEdit(value);
+        if (xhsEdit != null) {
+            return xhsEdit;
+        }
+
         RouteDecision mixed = mixedDinnerAndReadOnly(value);
         if (mixed != null) {
             return mixed;
@@ -122,6 +127,45 @@ public class RuleBasedSkillRouter {
             return RouteDecision.skill(RelationType.NEW_TOPIC, XiaohongshuPublishSkill.CODE,
                     XiaohongshuPublishSkill.ACTION_PREPARE, Map.of(), 88,
                     RiskLevel.GENERATE, "XHS_PUBLISH");
+        }
+        return null;
+    }
+
+    /** 单篇测试草稿：确认发布前的查看 / 手动修改 / AI 重新生成。 */
+    private RouteDecision singleNoteEdit(String text) {
+        if (containsAny(text, "看看草稿", "查看草稿", "看下草稿", "再看一眼", "查看笔记", "看看笔记")) {
+            return RouteDecision.skill(RelationType.NEW_TOPIC, XiaohongshuPublishSkill.CODE,
+                    XiaohongshuPublishSkill.ACTION_VIEW, Map.of(), 85, RiskLevel.READ, "XHS_VIEW");
+        }
+        if (containsAny(text, "重新生成标题", "重写标题", "重新写标题")) {
+            return RouteDecision.skill(RelationType.NEW_TOPIC, XiaohongshuPublishSkill.CODE,
+                    XiaohongshuPublishSkill.ACTION_REGENERATE_TITLE, Map.of(), 85,
+                    RiskLevel.GENERATE, "XHS_REGENERATE_TITLE");
+        }
+        if (containsAny(text, "重新生成正文", "重写正文", "重新写正文")) {
+            return RouteDecision.skill(RelationType.NEW_TOPIC, XiaohongshuPublishSkill.CODE,
+                    XiaohongshuPublishSkill.ACTION_REGENERATE_BODY, Map.of(), 85,
+                    RiskLevel.GENERATE, "XHS_REGENERATE_BODY");
+        }
+        if (containsAny(text, "重新生成话题", "重新生成标签", "重写话题")) {
+            return RouteDecision.skill(RelationType.NEW_TOPIC, XiaohongshuPublishSkill.CODE,
+                    XiaohongshuPublishSkill.ACTION_REGENERATE_TOPICS, Map.of(), 85,
+                    RiskLevel.GENERATE, "XHS_REGENERATE_TOPICS");
+        }
+        if (containsAny(text, "改标题", "修改标题", "标题改成", "标题改为", "标题换成", "换个标题", "换标题")) {
+            return RouteDecision.skill(RelationType.NEW_TOPIC, XiaohongshuPublishSkill.CODE,
+                    XiaohongshuPublishSkill.ACTION_UPDATE_TITLE, Map.of(), 85,
+                    RiskLevel.WRITE, "XHS_UPDATE_TITLE");
+        }
+        if (containsAny(text, "改正文", "修改正文", "正文改成", "正文改为", "正文换成")) {
+            return RouteDecision.skill(RelationType.NEW_TOPIC, XiaohongshuPublishSkill.CODE,
+                    XiaohongshuPublishSkill.ACTION_UPDATE_BODY, Map.of(), 85,
+                    RiskLevel.WRITE, "XHS_UPDATE_BODY");
+        }
+        if (containsAny(text, "改话题", "修改话题", "话题改成", "话题改为", "话题换成", "改标签", "修改标签")) {
+            return RouteDecision.skill(RelationType.NEW_TOPIC, XiaohongshuPublishSkill.CODE,
+                    XiaohongshuPublishSkill.ACTION_UPDATE_TOPICS, Map.of(), 85,
+                    RiskLevel.WRITE, "XHS_UPDATE_TOPICS");
         }
         return null;
     }

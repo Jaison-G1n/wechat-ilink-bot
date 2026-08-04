@@ -52,6 +52,15 @@ class RuleBasedSkillRouterTests {
     }
 
     @Test
+    void singleNoteEditRoutesToXiaohongshuPublishSkill() {
+        RouteDecision title = router.classify("把标题改成减脂早餐");
+        assertThat(title.skillCode()).isEqualTo("XIAOHONGSHU_PUBLISH");
+        assertThat(title.actionCode()).isEqualTo("UPDATE_TITLE");
+        assertThat(router.classify("重新生成标题").actionCode()).isEqualTo("REGENERATE_TITLE");
+        assertThat(router.classify("看看草稿").actionCode()).isEqualTo("VIEW_NOTE");
+    }
+
+    @Test
     void ordinaryChatIsNotRouted() {
         assertThat(router.classify("你好呀").routeType()).isEqualTo(RouteType.NONE);
     }
