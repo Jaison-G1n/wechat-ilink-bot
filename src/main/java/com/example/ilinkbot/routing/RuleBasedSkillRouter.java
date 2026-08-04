@@ -36,6 +36,11 @@ public class RuleBasedSkillRouter {
             return legacy;
         }
 
+        RouteDecision content = content(value);
+        if (content != null) {
+            return content;
+        }
+
         RouteDecision workout = workout(value);
         if (workout != null) {
             return workout;
@@ -50,8 +55,52 @@ public class RuleBasedSkillRouter {
         return dinner == null ? RouteDecision.none() : dinner;
     }
 
+    /** 第二阶段新增 Skill 的明显表达。 */
+    private RouteDecision content(String text) {
+        if (containsAny(text, "记住", "以后都", "我的偏好", "帮我记")) {
+            return RouteDecision.skill(RelationType.NEW_TOPIC, "USER_PREFERENCE_MEMORY",
+                    "REMEMBER_PREFERENCE", Map.of(), 85, RiskLevel.WRITE, "MEMORY_REMEMBER");
+        }
+        if (containsAny(text, "忘记", "忘掉")) {
+            return RouteDecision.skill(RelationType.NEW_TOPIC, "USER_PREFERENCE_MEMORY",
+                    "FORGET_PREFERENCE", Map.of(), 85, RiskLevel.WRITE, "MEMORY_FORGET");
+        }
+        if (containsAny(text, "你记得我什么", "记得什么", "我的偏好有哪些", "查看我的偏好")) {
+            return RouteDecision.skill(RelationType.NEW_TOPIC, "USER_PREFERENCE_MEMORY",
+                    "LIST_MEMORIES", Map.of(), 85, RiskLevel.READ, "MEMORY_LIST");
+        }
+        if ((containsAny(text, "一周内容", "周内容", "一周选题", "下周饮食", "一周的健康内容", "一周的选题")
+                || (text.contains("周") && containsAny(text, "内容", "选题")))
+                && containsAny(text, "计划", "安排", "生成", "帮我")) {
+            return RouteDecision.skill(RelationType.NEW_TOPIC, "WEEKLY_HEALTH_CONTENT",
+                    "GENERATE_WEEKLY_PLAN", Map.of(), 88, RiskLevel.GENERATE, "WEEKLY_CONTENT");
+        }
+        if (containsAny(text, "根据周计划", "生成这一天的草稿", "生成小红书笔记", "写标题和正文", "生成草稿")
+                || (text.contains("生成") && text.contains("笔记"))) {
+            return RouteDecision.skill(RelationType.NEW_TOPIC, "CONTENT_DRAFT_PIPELINE",
+                    "CREATE_DRAFT_FROM_DAY_PLAN", Map.of(), 85, RiskLevel.GENERATE, "DRAFT_CREATE");
+        }
+        if (containsAny(text, "查看草稿", "修改标题", "改正文", "重新生成话题", "重新生成标题", "重写标题")) {
+            String action = containsAny(text, "标题") ? "REGENERATE_TITLE"
+                    : containsAny(text, "正文") ? "REGENERATE_BODY"
+                    : containsAny(text, "话题") ? "REGENERATE_TOPICS"
+                    : "VIEW_DRAFT";
+            return RouteDecision.skill(RelationType.NEW_TOPIC, "DRAFT_REVIEW", action, Map.of(),
+                    85, RiskLevel.READ, "DRAFT_REVIEW");
+        }
+        if (containsAny(text, "批准草稿", "确认批准")) {
+            return RouteDecision.skill(RelationType.NEW_TOPIC, "DRAFT_REVIEW",
+                    "APPROVE_DRAFT", Map.of(), 85, RiskLevel.WRITE, "DRAFT_APPROVE");
+        }
+        if (containsAny(text, "驳回草稿", "退回草稿")) {
+            return RouteDecision.skill(RelationType.NEW_TOPIC, "DRAFT_REVIEW",
+                    "REJECT_DRAFT", Map.of(), 85, RiskLevel.WRITE, "DRAFT_REJECT");
+        }
+        return null;
+    }
+
     private boolean isWeeklyPublishing(String text) {
-        boolean publishing = containsAny(text, "发布", "小红书", "定时", "周计划");
+        boolean publishing = containsAny(text, "发布", "定时");
         return publishing && containsAny(text, "一周", "本周", "周计划", "七天", "菜单", "菜谱", "确认发布");
     }
 

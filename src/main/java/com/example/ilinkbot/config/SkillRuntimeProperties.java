@@ -21,4 +21,12 @@ public class SkillRuntimeProperties {
     private int recentContextLimit = 4;
 
     private boolean intentModelEnabled = true;
+
+    private int maxMemoryItems = 3;
+
+    private int maxKnowledgeChunks = 5;
+
+    private int maxKnowledgeCharacters = 4000;
+
+    private int maxDraftSourceCharacters = 6000;
 }
