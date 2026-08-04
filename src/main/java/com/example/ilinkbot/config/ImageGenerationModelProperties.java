@@ -22,13 +22,9 @@ public class ImageGenerationModelProperties {
 
     private String workspaceHost;
 
-    private String model = "wanx-v1";
+    private String model = "qwen-image-2.0-pro";
 
-    private String submitPath = "/api/v1/services/aigc/text2image/image-synthesis";
-
-    private String taskPathPrefix = "/api/v1/tasks/";
-
-    private Duration pollInterval = Duration.ofSeconds(2);
+    private String submitPath = "/api/v1/services/aigc/multimodal-generation/generation";
 
     private Duration taskTimeout = Duration.ofSeconds(120);
 
@@ -65,12 +61,8 @@ public class ImageGenerationModelProperties {
         requireRootWorkspaceHost(workspaceHost);
         requireText(model, "image-generation.model.model must not be blank when image generation is enabled");
         requireText(submitPath, "image-generation.model.submit-path must not be blank when image generation is enabled");
-        requireText(taskPathPrefix, "image-generation.model.task-path-prefix must not be blank when image generation is enabled");
-        if (pollInterval == null || pollInterval.isZero() || pollInterval.isNegative()) {
-            throw new IllegalStateException("image-generation.model.poll-interval must be greater than 0");
-        }
-        if (taskTimeout == null || taskTimeout.compareTo(pollInterval) <= 0) {
-            throw new IllegalStateException("image-generation.model.task-timeout must be greater than poll-interval");
+        if (taskTimeout == null || taskTimeout.isZero() || taskTimeout.isNegative()) {
+            throw new IllegalStateException("image-generation.model.task-timeout must be greater than 0");
         }
         if (defaultCount != 1) {
             throw new IllegalStateException("image-generation.model.default-count must be 1");
@@ -88,10 +80,6 @@ public class ImageGenerationModelProperties {
 
     public String submitEndpoint() {
         return normalizeHost(workspaceHost) + submitPath;
-    }
-
-    public String taskEndpoint(String encodedTaskId) {
-        return normalizeHost(workspaceHost) + taskPathPrefix + encodedTaskId;
     }
 
     public String normalizedNegativePrompt() {
