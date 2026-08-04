@@ -1,4 +1,4 @@
-package com.example.ilinkbot.service.voice.voiceswitch;
+package com.example.ilinkbot.service.voice;
 
 /**
  * Enumeration of voice styles that can be selected by users.

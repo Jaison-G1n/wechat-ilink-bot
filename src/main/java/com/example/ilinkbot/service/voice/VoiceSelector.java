@@ -1,4 +1,4 @@
-package com.example.ilinkbot.service.voice.voiceswitch;
+package com.example.ilinkbot.service.voice;
 
 import com.example.ilinkbot.config.TextToSpeechProperties;
 import lombok.extern.slf4j.Slf4j;
