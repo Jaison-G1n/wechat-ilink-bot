@@ -40,3 +40,9 @@ build/
 
 ### VS Code ###
 .vscode/
+
+### plug-in ###
+# 登录凭据与二进制插件，不入库
+plug-in/cookies.json
+plug-in/xiaohongshu-login-windows-amd64.exe
+plug-in/xiaohongshu-mcp-windows-amd64.exe
