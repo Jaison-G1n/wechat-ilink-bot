@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "kind": "MOCK_LOCAL_ROUTE_REPLAY",
+  "recordedAt": "2026-08-04T09:14:38.669143100Z",
+  "warmupsPerCase": 5,
+  "samplesPerCase": 30,
+  "caseCount": 51,
+  "scopeWarning": "Pure local dry-run routing only; this is not full Skill, model, iLink, or WeChat latency.",
+  "runs": [
+    {"concurrency": 1, "requests": 1530, "errors": 0, "wallMs": 54.096, "requestsPerSecond": 28283.314, "latencyMs": {"p50": 0.020, "p95": 0.064, "p99": 0.136, "min": 0.002, "max": 0.410}},
+    {"concurrency": 5, "requests": 1530, "errors": 0, "wallMs": 6.581, "requestsPerSecond": 232473.334, "latencyMs": {"p50": 0.012, "p95": 0.035, "p99": 0.073, "min": 0.002, "max": 0.268}},
+    {"concurrency": 10, "requests": 1530, "errors": 0, "wallMs": 6.853, "requestsPerSecond": 223256.628, "latencyMs": {"p50": 0.019, "p95": 0.069, "p99": 0.188, "min": 0.002, "max": 0.766}}
+  ]
+}

@@ -1,0 +1,35 @@
+{
+  "schemaVersion": 1,
+  "baselineName": "dev3.0-pre-optimization-2026-08-04",
+  "gitSha": "d98868aec246f66b2ed42f27552daa2069aad31b",
+  "gitBranch": "dev3.0",
+  "preExistingUntrackedPathsExcluded": ["plug-in/"],
+  "javaVersion": "21.0.10",
+  "springBootVersion": "4.1.0",
+  "springAiVersion": "2.0.0",
+  "os": "Microsoft Windows 10 专业版 10.0.19045",
+  "cpu": "AMD Ryzen 7 6800H with Radeon Graphics",
+  "logicalProcessors": 16,
+  "physicalMemoryBytes": 16312721408,
+  "maxJvmHeapBytes": 4078960640,
+  "databaseSnapshot": {
+    "description": "Fresh empty SQLite database migrated by the V1-V43 Flyway tree; no user data",
+    "migrationTreeGitHash": "f39feebe81b1c1c2afcd2378749371fbccc1b950"
+  },
+  "routeReplayCorpus": {
+    "path": "src/test/resources/replay-cases.json",
+    "gitBlobHash": "8bc1d1c6de24b11ea3a9d812a5ad86d04f84198c",
+    "sha256": "039D4CAD54095F85CDEE725329CC5258F31765EE26E1A6EB26265AABEDF5CC12",
+    "enabledCases": 51
+  },
+  "applicationConfigGitBlobHash": "3f7e4270d31908994fc3cdcc51b043dd98946c12",
+  "productionDatabaseSha256RecordedButNotCommitted": "A4F2C14E12F90D6D60BCEF75B87873B528C7828281A00E68A0294B819B631398",
+  "fullTestSuite": {
+    "tests": 264,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0,
+    "mavenReportedSeconds": 56.707,
+    "wallMs": 59048
+  }
+}

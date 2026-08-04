@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "kind": "REAL_REMOTE_MODEL_SYNC",
+  "recordedAt": "2026-08-04T09:47:02.978603700Z",
+  "warmups": 5,
+  "samples": 30,
+  "configuredModel": "qwen3.5-flash-2026-02-23",
+  "configuredTemperature": 0.7,
+  "successfulSamples": 30,
+  "failedSamples": 0,
+  "usageCoverage": 1.0,
+  "latencyMs": {"p50": 23040.408, "p95": 41372.724, "p99": 42384.464, "min": 12137.429, "max": 42384.464},
+  "promptTokens": {"p50": 92, "p95": 92, "p99": 92, "min": 92, "max": 92},
+  "completionTokens": {"p50": 2637, "p95": 4065, "p99": 4118, "min": 1463, "max": 4118},
+  "modelTtftMs": null,
+  "modelTtftStatus": "NOT_APPLICABLE_SYNC_CALL",
+  "generationTokensPerSecond": null,
+  "generationTokensPerSecondStatus": "NOT_APPLICABLE_SYNC_CALL",
+  "scopeWarning": "Configured Spring AI plain ChatClient remote model call; this is not full Skill, iLink, or WeChat end-to-end latency."
+}
