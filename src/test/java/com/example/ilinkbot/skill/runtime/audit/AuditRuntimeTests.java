@@ -27,11 +27,13 @@ class AuditRuntimeTests {
         runtime.record(new SkillExecutionAuditRecord(0, "trc-1", "req-1", 1L, "conv1", "hello",
                 "SKILL", "decision", "SUCCEEDED", "[]", "SKILL_A", 1, "ACTION", "WRITE",
                 "{}", "[]", "ACTIVE", "preview", false, null, "[]", "key-1",
-                "SUCCEEDED", null, null, Instant.now(), Instant.now()));
+                "SUCCEEDED", null, null, Instant.now(), Instant.now(),
+                SkillExecutionAuditRecord.RoutingMetrics.empty()));
         runtime.record(new SkillExecutionAuditRecord(0, "trc-2", "req-2", 1L, "conv1", "hello",
                 "SKILL", "decision", "FAILED", "[]", "SKILL_A", 1, "ACTION", "WRITE",
                 "{}", "[]", "ACTIVE", "preview", false, "CONFIRMED_EXECUTED", "[]", "key-2",
-                "FAILED", "ERR", "message", Instant.now(), Instant.now()));
+                "FAILED", "ERR", "message", Instant.now(), Instant.now(),
+                SkillExecutionAuditRecord.RoutingMetrics.empty()));
 
         Long count = jdbc.queryForObject("SELECT count(*) FROM skill_execution_audit WHERE trace_id IN ('trc-1','trc-2')",
                 new org.springframework.jdbc.core.namedparam.MapSqlParameterSource(), Long.class);

@@ -19,6 +19,16 @@ public class RequestContextFactory {
     private final ClockProvider clockProvider;
 
     public RequestContext create(String userId, String text, String contextToken, String inboundMessageId) {
+        return create(userId, text, contextToken, inboundMessageId, CHANNEL_WECHAT);
+    }
+
+    /** HTTP 入口：channel=HTTP，conversationId 仍由 ConversationIdResolver 生成。 */
+    public RequestContext createHttp(String authenticatedUserId, String text) {
+        return create(authenticatedUserId, text, null, null, "HTTP");
+    }
+
+    private RequestContext create(String userId, String text, String contextToken, String inboundMessageId,
+            String channel) {
         Instant now = clockProvider.now();
         Long databaseUserId = null;
         try {
@@ -26,12 +36,12 @@ public class RequestContextFactory {
         } catch (RuntimeException ignored) {
             // 未认证用户由旧路由处理
         }
-        String conversationId = conversationIdResolver.resolve(CHANNEL_WECHAT, userId);
+        String conversationId = conversationIdResolver.resolve(channel, userId);
         return new RequestContext(
                 userId,
                 databaseUserId,
                 conversationId,
-                CHANNEL_WECHAT,
+                channel,
                 conversationIdResolver.botId(),
                 "zh-CN",
                 "Asia/Shanghai",

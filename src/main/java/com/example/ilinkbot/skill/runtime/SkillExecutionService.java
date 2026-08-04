@@ -343,7 +343,8 @@ public class SkillExecutionService {
                     result.errorCode(),
                     result.errorMessage(),
                     startedAt,
-                    clockProvider.now()
+                    clockProvider.now(),
+                    com.example.ilinkbot.db.model.skill.SkillExecutionAuditRecord.RoutingMetrics.empty()
             );
             auditRuntime.record(record);
         } catch (RuntimeException exception) {
