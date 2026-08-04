@@ -1,0 +1,24 @@
+package com.example.ilinkbot.config;
+
+import java.time.Duration;
+import lombok.Data;
+import org.springframework.boot.context.properties.ConfigurationProperties;
+
+@Data
+@ConfigurationProperties(prefix = "skill-runtime")
+public class SkillRuntimeProperties {
+
+    private boolean enabled = true;
+
+    private String botId = "wechat-ilink-bot";
+
+    private Duration sessionTtl = Duration.ofHours(24);
+
+    private Duration confirmationTtl = Duration.ofMinutes(10);
+
+    private int maxUnrelatedTurns = 3;
+
+    private int recentContextLimit = 4;
+
+    private boolean intentModelEnabled = true;
+}

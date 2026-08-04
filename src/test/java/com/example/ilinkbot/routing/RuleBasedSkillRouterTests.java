@@ -1,0 +1,54 @@
+package com.example.ilinkbot.routing;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import org.junit.jupiter.api.Test;
+
+class RuleBasedSkillRouterTests {
+
+    private final RuleBasedSkillRouter router = new RuleBasedSkillRouter();
+
+    @Test
+    void routesDinnerWithPeopleAndBudget() {
+        RouteDecision decision = router.classify("帮我按现有库存安排两人晚餐，预算100");
+        assertThat(decision.routeType()).isEqualTo(RouteType.SKILL);
+        assertThat(decision.skillCode()).isEqualTo("DINNER_BUDGET_PLANNING");
+        assertThat(decision.actionCode()).isEqualTo("PLAN_DINNER_WITH_BUDGET");
+        assertThat(decision.extractedParameters().get("peopleCount")).isEqualTo(2);
+        assertThat(decision.extractedParameters().get("budget")).isEqualTo(100.0);
+    }
+
+    @Test
+    void routesWorkoutRecordCompletionForJustFinished() {
+        RouteDecision decision = router.classify("我刚跑完5公里");
+        assertThat(decision.routeType()).isEqualTo(RouteType.SKILL);
+        assertThat(decision.skillCode()).isEqualTo("WORKOUT_PLANNING");
+        assertThat(decision.actionCode()).isEqualTo("RECORD_COMPLETION");
+        assertThat(decision.riskLevel()).isEqualTo(com.example.ilinkbot.skill.api.RiskLevel.WRITE);
+    }
+
+    @Test
+    void routesHealthProfileView() {
+        RouteDecision decision = router.classify("查看我的健康档案");
+        assertThat(decision.skillCode()).isEqualTo("HEALTH_GOAL_PLANNING");
+        assertThat(decision.actionCode()).isEqualTo("VIEW_PROFILE");
+    }
+
+    @Test
+    void routesLegacyWeatherReadOnly() {
+        RouteDecision decision = router.classify("杭州明天会下雨吗");
+        assertThat(decision.routeType()).isEqualTo(RouteType.LEGACY_DELEGATE);
+        assertThat(decision.actionCode()).isEqualTo(LegacyIntentType.WEATHER_QUERY.name());
+    }
+
+    @Test
+    void weeklyPublishingIsNotConsumedBySkills() {
+        RouteDecision decision = router.classify("请重新生成一周健康菜单，预算100元，每天20:00定时发布到小红书");
+        assertThat(decision.routeType()).isEqualTo(RouteType.NONE);
+    }
+
+    @Test
+    void ordinaryChatIsNotRouted() {
+        assertThat(router.classify("你好呀").routeType()).isEqualTo(RouteType.NONE);
+    }
+}
