@@ -34,7 +34,8 @@ import org.springframework.test.context.DynamicPropertySource;
         "spring.ai.openai.chat.api-key=test-key",
         "vision.model.enabled=false",
         "image-generation.model.enabled=false",
-        "tts.enabled=false"
+        "tts.enabled=false",
+        "xiaohongshu.mcp.process-enabled=false"
 })
 class ApplicationContextSmokeTests {
     private static final Path DATABASE = createDatabasePath();

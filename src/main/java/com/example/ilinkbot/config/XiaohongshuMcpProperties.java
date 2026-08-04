@@ -15,4 +15,16 @@ public class XiaohongshuMcpProperties {
     private Duration requestTimeout = Duration.ofSeconds(300);
     private String publishToolName = "publish_content";
     private long maxImageBytes = 20 * 1024 * 1024;
+
+    /** 是否由应用自动拉起 xiaohongshu-mcp 进程。 */
+    private boolean processEnabled;
+
+    /** xiaohongshu-mcp 可执行文件路径，或 Go 项目目录（目录则用 go run . 启动）。 */
+    private String processPath;
+
+    /** 自启动进程需要监听的端口，默认 18060。 */
+    private int processPort = 18060;
+
+    /** 自启动后等待端口就绪的超时。 */
+    private Duration processStartupTimeout = Duration.ofSeconds(60);
 }
