@@ -22,8 +22,6 @@ public class SkillRuntimeProperties {
 
     private boolean intentModelEnabled = true;
 
-    private int maxMemoryItems = 3;
-
     private int maxKnowledgeChunks = 5;
 
     private int maxKnowledgeCharacters = 4000;

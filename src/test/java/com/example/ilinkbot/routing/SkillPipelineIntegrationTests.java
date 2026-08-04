@@ -53,8 +53,6 @@ import com.example.ilinkbot.service.exercise.UserHealthProfileService;
 import com.example.ilinkbot.service.exercise.WorkoutPlanService;
 import com.example.ilinkbot.service.grocery.GroceryService;
 import com.example.ilinkbot.service.health.HealthSafetyService;
-import com.example.ilinkbot.service.memory.UserMemoryService;
-import com.example.ilinkbot.db.repository.memory.UserMemoryRepository;
 import com.example.ilinkbot.service.nutrition.NutritionService;
 import com.example.ilinkbot.service.pantry.PantryService;
 import com.example.ilinkbot.service.recipe.RecipeRequirementService;
@@ -170,7 +168,6 @@ class SkillPipelineIntegrationTests {
         RequestContextFactory requestFactory = new RequestContextFactory(
                 conversationIdResolver, userResolver, clock);
         ContextAssembler assembler = new ContextAssembler(runtimeStore, sessionStore, confirmationRuntime,
-                new UserMemoryService(new UserMemoryRepository(SkillRuntimeTestSupport.jdbc(dataSource)), clock),
                 properties);
         ControlCommandMatcher controlMatcher = new ControlCommandMatcher();
         ExpectedInputMatcher expectedMatcher = new ExpectedInputMatcher(clock);

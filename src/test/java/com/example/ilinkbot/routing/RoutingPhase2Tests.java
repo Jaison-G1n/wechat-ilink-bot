@@ -9,13 +9,6 @@ class RoutingPhase2Tests {
     private final RuleBasedSkillRouter router = new RuleBasedSkillRouter();
 
     @Test
-    void routesMemoryExpressions() {
-        assertThat(router.classify("记住我不吃辣").skillCode()).isEqualTo("USER_PREFERENCE_MEMORY");
-        assertThat(router.classify("忘掉我不吃辣").actionCode()).isEqualTo("FORGET_PREFERENCE");
-        assertThat(router.classify("你记得我什么").actionCode()).isEqualTo("LIST_MEMORIES");
-    }
-
-    @Test
     void routesContentSkills() {
         assertThat(router.classify("帮我安排一周的内容计划").skillCode())
                 .isEqualTo("WEEKLY_HEALTH_CONTENT");

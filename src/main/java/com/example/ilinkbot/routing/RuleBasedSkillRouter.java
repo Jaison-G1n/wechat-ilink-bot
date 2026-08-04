@@ -75,18 +75,6 @@ public class RuleBasedSkillRouter {
 
     /** 第二阶段新增 Skill 的明显表达。 */
     private RouteDecision content(String text) {
-        if (containsAny(text, "记住", "以后都", "我的偏好", "帮我记")) {
-            return RouteDecision.skill(RelationType.NEW_TOPIC, "USER_PREFERENCE_MEMORY",
-                    "REMEMBER_PREFERENCE", Map.of(), 85, RiskLevel.WRITE, "MEMORY_REMEMBER");
-        }
-        if (containsAny(text, "忘记", "忘掉")) {
-            return RouteDecision.skill(RelationType.NEW_TOPIC, "USER_PREFERENCE_MEMORY",
-                    "FORGET_PREFERENCE", Map.of(), 85, RiskLevel.WRITE, "MEMORY_FORGET");
-        }
-        if (containsAny(text, "你记得我什么", "记得什么", "我的偏好有哪些", "查看我的偏好")) {
-            return RouteDecision.skill(RelationType.NEW_TOPIC, "USER_PREFERENCE_MEMORY",
-                    "LIST_MEMORIES", Map.of(), 85, RiskLevel.READ, "MEMORY_LIST");
-        }
         if ((containsAny(text, "一周内容", "周内容", "一周选题", "下周饮食", "一周的健康内容", "一周的选题")
                 || (text.contains("周") && containsAny(text, "内容", "选题")))
                 && containsAny(text, "计划", "安排", "生成", "帮我")) {
