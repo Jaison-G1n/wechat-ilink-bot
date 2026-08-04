@@ -155,14 +155,6 @@ public class SkillMessagePipeline {
             return vague;
         }
 
-        if (isPublishRequest(text)) {
-            observation.finalRouteSource = "PUBLISH_REJECTED";
-            observation.responseStatus = "REJECTED";
-            observation.markClarification();
-            return Optional.of(TextRouteResult.handled(
-                    "当前阶段只完成草稿和审核，发布能力尚未启用。下一步：继续完善草稿或提交人工审核。"));
-        }
-
         RouteDecision decision = ruleBasedSkillRouter.classify(text);
         if (decision.routeType() == RouteType.LEGACY_DELEGATE) {
             observation.markLegacy(decision.relation().name());
@@ -174,6 +166,15 @@ public class SkillMessagePipeline {
                     decision.riskLevel() == null ? "" : decision.riskLevel().name());
             observation.decision = decision.toString();
             return Optional.of(handleSkill(request, runtime, active, decision, text));
+        }
+
+        // 规则未命中任何技能时才拒绝普通发布意图（小红书发布技能优先）。
+        if (isPublishRequest(text)) {
+            observation.finalRouteSource = "PUBLISH_REJECTED";
+            observation.responseStatus = "REJECTED";
+            observation.markClarification();
+            return Optional.of(TextRouteResult.handled(
+                    "当前阶段只完成草稿和审核，发布能力尚未启用。下一步：继续完善草稿或提交人工审核。"));
         }
 
         if (shouldAskModel(text)) {

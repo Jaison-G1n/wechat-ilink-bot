@@ -1,5 +1,6 @@
 package com.example.ilinkbot.routing;
 
+import com.example.ilinkbot.skill.impl.XiaohongshuPublishSkill;
 import com.example.ilinkbot.skill.api.RiskLevel;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -24,6 +25,11 @@ public class RuleBasedSkillRouter {
         String value = text.trim();
         if (isWeeklyPublishing(value)) {
             return RouteDecision.none();
+        }
+
+        RouteDecision xhs = xiaohongshuPublish(value);
+        if (xhs != null) {
+            return xhs;
         }
 
         RouteDecision mixed = mixedDinnerAndReadOnly(value);
@@ -53,6 +59,18 @@ public class RuleBasedSkillRouter {
 
         RouteDecision dinner = dinner(value);
         return dinner == null ? RouteDecision.none() : dinner;
+    }
+
+    /** 小红书发布意图：主题生成草稿，预览确认后发布。 */
+    private RouteDecision xiaohongshuPublish(String text) {
+        if (containsAny(text, "发布到小红书", "发到小红书", "发一篇小红书", "发一条小红书",
+                "发布小红书", "发小红书", "把草稿发到小红书", "发笔记到小红书")
+                || (containsAny(text, "小红书") && containsAny(text, "发布", "发一篇", "发一条", "发出去"))) {
+            return RouteDecision.skill(RelationType.NEW_TOPIC, XiaohongshuPublishSkill.CODE,
+                    XiaohongshuPublishSkill.ACTION_PREPARE, Map.of(), 88,
+                    RiskLevel.GENERATE, "XHS_PUBLISH");
+        }
+        return null;
     }
 
     /** 第二阶段新增 Skill 的明显表达。 */

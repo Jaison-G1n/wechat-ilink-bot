@@ -27,8 +27,10 @@ class RoutingPhase2Tests {
     }
 
     @Test
-    void publishDraftRequestIsNotRoutedAsSkill() {
+    void publishDraftRequestRoutesToPublishSkill() {
         RouteDecision decision = router.classify("把草稿发到小红书");
-        assertThat(decision.routeType()).isEqualTo(RouteType.NONE);
+        assertThat(decision.routeType()).isEqualTo(RouteType.SKILL);
+        assertThat(decision.skillCode()).isEqualTo("XIAOHONGSHU_PUBLISH");
+        assertThat(decision.actionCode()).isEqualTo("PREPARE_NOTE");
     }
 }
