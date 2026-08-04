@@ -321,6 +321,14 @@ class SkillPipelineIntegrationTests {
     }
 
     @Test
+    void confirmWithoutActiveSkillSessionFallsThroughForOtherFlows() {
+        properties.setIntentModelEnabled(false);
+        // 无技能会话时，"确认立即发布"不能被技能管线吞掉（会挡住单篇/周计划发布确认）
+        assertThat(pipeline.route("u1", "确认立即发布", null, null)).isEmpty();
+        verify(intentModelClient, never()).classify(anyString(), any());
+    }
+
+    @Test
     void mixedDinnerAndWeatherSavesParamsThenExecutesReadOnly() {
         when(weatherService.query(any(WeatherRequest.class))).thenReturn(
                 WeatherResult.current("杭州", null, "2026-08-04", null, "小雨", "28", null, "80", null, null, "2"));

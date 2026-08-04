@@ -135,7 +135,7 @@ public class SkillMessagePipeline {
         Optional<SkillSession> active = assembled.activeSession();
 
         ControlCommand command = controlCommandMatcher.match(text);
-        if (command.type() != ControlCommandType.NONE) {
+        if (command.type() != ControlCommandType.NONE && hasSkillState(runtime, active)) {
             observation.finalRouteSource = "CONTROL";
             observation.relation = command.type().name();
             observation.responseStatus = "HANDLED";
@@ -206,6 +206,18 @@ public class SkillMessagePipeline {
             observation.markFallback(fastTextRouteClassifier.classify(text).name(), "NO_ROUTE_MATCHED");
         }
         return trackUnrelatedTurn(request, runtime, active);
+    }
+
+    /** 仅当存在技能会话/暂停会话/待确认时，控制词才由技能管线接管，否则放行给后续路由。 */
+    private boolean hasSkillState(ConversationRuntimeContext runtime, Optional<SkillSession> active) {
+        if (active.isPresent()) {
+            return true;
+        }
+        if (runtime == null) {
+            return false;
+        }
+        return runtime.pendingConfirmationId() != null
+                || (runtime.pausedSkillSessionIds() != null && !runtime.pausedSkillSessionIds().isEmpty());
     }
 
     /** 草稿/笔记发布意图：明确拒绝而非伪装成功；周计划发布等旧链路不受影响。 */
