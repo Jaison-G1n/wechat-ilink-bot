@@ -34,6 +34,15 @@ public class XiaohongshuMcpClient {
 
     /** 通用 MCP tools/call 调用，返回工具输出的文本结果。 */
     public String callTool(String toolName, ObjectNode arguments) {
+        JsonNode root = callRaw(toolName, arguments);
+        try {
+            return extractToolText(root);
+        } catch (IOException exception) {
+            throw new IllegalStateException("XHS_MCP_INVALID_RESPONSE", exception);
+        }
+    }
+
+    private JsonNode callRaw(String toolName, ObjectNode arguments) {
         ObjectNode requestBody = objectMapper.createObjectNode();
         requestBody.put("jsonrpc", "2.0");
         requestBody.put("id", UUID.randomUUID().toString());
@@ -52,7 +61,7 @@ public class XiaohongshuMcpClient {
             if (response.statusCode() < 200 || response.statusCode() >= 300) {
                 throw new IllegalStateException("XHS_MCP_HTTP_" + response.statusCode());
             }
-            return extractToolText(response.body());
+            return objectMapper.readTree(response.body());
         } catch (HttpTimeoutException exception) {
             throw new IllegalStateException("XHS_MCP_TIMEOUT", exception);
         } catch (IOException exception) {
@@ -76,8 +85,38 @@ public class XiaohongshuMcpClient {
         return callTool("get_feed_detail", arguments);
     }
 
-    private String extractToolText(String body) throws IOException {
-        JsonNode root = objectMapper.readTree(body);
+    /** 检查当前小红书账号是否已登录。 */
+    public boolean checkLoginStatus() {
+        String text = callTool("check_login_status", objectMapper.createObjectNode());
+        return text != null && text.contains("已登录");
+    }
+
+    /** 获取小红书登录二维码：未登录时返回 Base64 PNG；已登录时 loggedIn=true。 */
+    public LoginQrcodeResult getLoginQrcode() {
+        JsonNode root = callRaw("get_login_qrcode", objectMapper.createObjectNode());
+        if (root.hasNonNull("error")) {
+            throw new IllegalStateException("XHS_MCP_PROTOCOL_ERROR:" + root.path("error").path("message").asText());
+        }
+        JsonNode result = root.path("result");
+        if (result.path("isError").asBoolean()) {
+            throw new IllegalStateException("XHS_MCP_TOOL_ERROR:" + collectText(result.path("content")));
+        }
+        String text = collectText(result.path("content"));
+        String imageData = "";
+        JsonNode content = result.path("content");
+        if (content instanceof ArrayNode array) {
+            for (JsonNode item : array) {
+                if ("image".equals(item.path("type").asText("")) && item.hasNonNull("data")) {
+                    imageData = item.path("data").asText("");
+                    break;
+                }
+            }
+        }
+        boolean loggedIn = text.contains("已处于登录状态") || text.contains("已登录");
+        return new LoginQrcodeResult(loggedIn, text, imageData);
+    }
+
+    private String extractToolText(JsonNode root) throws IOException {
         if (root.hasNonNull("error")) {
             throw new IllegalStateException("XHS_MCP_PROTOCOL_ERROR:" + root.path("error").path("message").asText());
         }
@@ -100,5 +139,8 @@ public class XiaohongshuMcpClient {
             }
         }
         return result.toString();
+    }
+
+    public record LoginQrcodeResult(boolean loggedIn, String message, String base64Image) {
     }
 }

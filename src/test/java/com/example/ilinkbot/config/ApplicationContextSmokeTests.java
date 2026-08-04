@@ -35,7 +35,8 @@ import org.springframework.test.context.DynamicPropertySource;
         "vision.model.enabled=false",
         "image-generation.model.enabled=false",
         "tts.enabled=false",
-        "xiaohongshu.mcp.process-enabled=false"
+        "xiaohongshu.mcp.process-enabled=false",
+        "xiaohongshu.mcp.login-monitor-enabled=false"
 })
 class ApplicationContextSmokeTests {
     private static final Path DATABASE = createDatabasePath();

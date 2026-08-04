@@ -27,7 +27,8 @@ import org.springframework.test.context.DynamicPropertySource;
         "tts.enabled=false",
         "reminder.enabled=false",
         "reminder.legacy-import-enabled=false",
-        "xiaohongshu.mcp.process-enabled=false"
+        "xiaohongshu.mcp.process-enabled=false",
+        "xiaohongshu.mcp.login-monitor-enabled=false"
 })
 class ReminderServiceTests {
 
