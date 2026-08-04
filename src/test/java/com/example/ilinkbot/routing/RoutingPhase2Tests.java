@@ -13,8 +13,13 @@ class RoutingPhase2Tests {
         assertThat(router.classify("帮我安排一周的内容计划").skillCode())
                 .isEqualTo("WEEKLY_HEALTH_CONTENT");
         assertThat(router.classify("根据周计划生成今天的小红书笔记").skillCode())
-                .isEqualTo("CONTENT_DRAFT_PIPELINE");
+                .isEqualTo("WEEKLY_HEALTH_CONTENT");
+        assertThat(router.classify("根据周计划生成今天的小红书笔记").actionCode())
+                .isEqualTo("CREATE_DRAFT_FROM_DAY_PLAN");
+        assertThat(router.classify("查看草稿").skillCode()).isEqualTo("WEEKLY_HEALTH_CONTENT");
         assertThat(router.classify("查看草稿").actionCode()).isEqualTo("VIEW_DRAFT");
+        assertThat(router.classify("修改标题").actionCode()).isEqualTo("UPDATE_TITLE");
+        assertThat(router.classify("重新生成标题").actionCode()).isEqualTo("REGENERATE_TITLE");
         assertThat(router.classify("批准草稿").actionCode()).isEqualTo("APPROVE_DRAFT");
         assertThat(router.classify("驳回草稿").actionCode()).isEqualTo("REJECT_DRAFT");
     }

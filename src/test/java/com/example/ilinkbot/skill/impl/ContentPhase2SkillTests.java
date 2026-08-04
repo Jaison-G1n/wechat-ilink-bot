@@ -65,7 +65,8 @@ class ContentPhase2SkillTests {
     @Test
     void weeklyPlanGenerationSavesDraftAndDoesNotWriteBusinessRecords() {
         when(generator.generate(any())).thenReturn(sevenDayPlan("2026-08-03", "健康生活"));
-        WeeklyHealthContentSkill skill = new WeeklyHealthContentSkill(weeklyService, generator, knowledgeRetriever);
+        WeeklyHealthContentSkill skill = new WeeklyHealthContentSkill(weeklyService, generator,
+                knowledgeRetriever, draftRepository, publishDraftService, revisionRepository);
         SkillResult<?> result = skill.handle(context, session("GENERATE_WEEKLY_PLAN"),
                 Map.of("weekStart", "2026-08-03", "goal", "健康生活"));
         assertThat(result.status()).isEqualTo(SkillStatus.SUCCEEDED);
@@ -82,7 +83,8 @@ class ContentPhase2SkillTests {
                 List.of(new WeeklyContentPlan.DayPlan("2026-09-01", "m", "w", "t", "NOTE",
                         List.of(), "")), List.of(), List.of());
         when(generator.generate(any())).thenReturn(invalid, sevenDayPlan("2026-08-03", "健康生活"));
-        WeeklyHealthContentSkill skill = new WeeklyHealthContentSkill(weeklyService, generator, knowledgeRetriever);
+        WeeklyHealthContentSkill skill = new WeeklyHealthContentSkill(weeklyService, generator,
+                knowledgeRetriever, draftRepository, publishDraftService, revisionRepository);
         SkillResult<?> result = skill.handle(context, session("GENERATE_WEEKLY_PLAN"),
                 Map.of("weekStart", "2026-08-03", "goal", "健康生活"));
         // 非法后最多一次修复调用，修复成功
@@ -93,7 +95,8 @@ class ContentPhase2SkillTests {
     @Test
     void confirmWeeklyPlanRequiresConfirmation() {
         when(generator.generate(any())).thenReturn(sevenDayPlan("2026-08-03", "健康生活"));
-        WeeklyHealthContentSkill skill = new WeeklyHealthContentSkill(weeklyService, generator, knowledgeRetriever);
+        WeeklyHealthContentSkill skill = new WeeklyHealthContentSkill(weeklyService, generator,
+                knowledgeRetriever, draftRepository, publishDraftService, revisionRepository);
         skill.handle(context, session("GENERATE_WEEKLY_PLAN"),
                 Map.of("weekStart", "2026-08-03", "goal", "健康生活"));
         SkillResult<?> confirm = skill.handle(context, session("CONFIRM_WEEKLY_PLAN"),
@@ -108,8 +111,8 @@ class ContentPhase2SkillTests {
     @Test
     void unconfirmedPlanCannotCreateDraft() {
         // 未生成任何计划 → 创建草稿失败
-        ContentDraftPipelineSkill skill = new ContentDraftPipelineSkill(
-                weeklyService, draftRepository, publishDraftService);
+        WeeklyHealthContentSkill skill = new WeeklyHealthContentSkill(weeklyService, generator,
+                knowledgeRetriever, draftRepository, publishDraftService, revisionRepository);
         SkillResult<?> result = skill.handle(context, session("CREATE_DRAFT_FROM_DAY_PLAN"),
                 Map.of("weekStart", "2026-08-03", "dayIndex", 0));
         assertThat(result.status()).isEqualTo(SkillStatus.FAILED);
@@ -119,13 +122,14 @@ class ContentPhase2SkillTests {
     @Test
     void confirmedPlanCreatesDraftIdempotentlyWithoutPublishSession() throws Exception {
         when(generator.generate(any())).thenReturn(sevenDayPlan("2026-08-03", "健康生活"));
-        WeeklyHealthContentSkill weekly = new WeeklyHealthContentSkill(weeklyService, generator, knowledgeRetriever);
+        WeeklyHealthContentSkill weekly = new WeeklyHealthContentSkill(weeklyService, generator,
+                knowledgeRetriever, draftRepository, publishDraftService, revisionRepository);
         weekly.handle(context, session("GENERATE_WEEKLY_PLAN"),
                 Map.of("weekStart", "2026-08-03", "goal", "健康生活"));
         weekly.executeConfirmed(context, session("CONFIRM_WEEKLY_PLAN"), Map.of("weekStart", "2026-08-03"));
 
-        ContentDraftPipelineSkill skill = new ContentDraftPipelineSkill(
-                weeklyService, draftRepository, publishDraftService);
+        WeeklyHealthContentSkill skill = new WeeklyHealthContentSkill(weeklyService, generator,
+                knowledgeRetriever, draftRepository, publishDraftService, revisionRepository);
         SkillResult<?> first = skill.handle(context, session("CREATE_DRAFT_FROM_DAY_PLAN"),
                 Map.of("weekStart", "2026-08-03", "dayIndex", 0));
         assertThat(first.status()).isEqualTo(SkillStatus.SUCCEEDED);
@@ -139,10 +143,11 @@ class ContentPhase2SkillTests {
 
     @Test
     void draftReviewUpdateKeepsOtherFieldsAndUsesVersion() {
-        ContentDraftPipelineSkill pipeline = new ContentDraftPipelineSkill(
-                weeklyService, draftRepository, publishDraftService);
+        WeeklyHealthContentSkill pipeline = new WeeklyHealthContentSkill(weeklyService, generator,
+                knowledgeRetriever, draftRepository, publishDraftService, revisionRepository);
         when(generator.generate(any())).thenReturn(sevenDayPlan("2026-08-03", "健康生活"));
-        WeeklyHealthContentSkill weekly = new WeeklyHealthContentSkill(weeklyService, generator, knowledgeRetriever);
+        WeeklyHealthContentSkill weekly = new WeeklyHealthContentSkill(weeklyService, generator,
+                knowledgeRetriever, draftRepository, publishDraftService, revisionRepository);
         weekly.handle(context, session("GENERATE_WEEKLY_PLAN"),
                 Map.of("weekStart", "2026-08-03", "goal", "健康生活"));
         weekly.executeConfirmed(context, session("CONFIRM_WEEKLY_PLAN"), Map.of("weekStart", "2026-08-03"));
@@ -151,7 +156,8 @@ class ContentPhase2SkillTests {
         long draftId = ((com.example.ilinkbot.db.repository.content.PublishDraftPhase2Repository.DraftRow)
                 created.structuredData()).id();
 
-        DraftReviewSkill review = new DraftReviewSkill(draftRepository, revisionRepository, publishDraftService);
+        WeeklyHealthContentSkill review = new WeeklyHealthContentSkill(weeklyService, generator,
+                knowledgeRetriever, draftRepository, publishDraftService, revisionRepository);
         SkillResult<?> update = review.handle(context, session("UPDATE_TITLE"),
                 Map.of("draftId", draftId, "value", "新标题"));
         assertThat(update.status()).isEqualTo(SkillStatus.SUCCEEDED);
@@ -167,18 +173,20 @@ class ContentPhase2SkillTests {
     @Test
     void approveDraftRequiresConfirmationAndIsNotPublish() {
         when(generator.generate(any())).thenReturn(sevenDayPlan("2026-08-03", "健康生活"));
-        WeeklyHealthContentSkill weekly = new WeeklyHealthContentSkill(weeklyService, generator, knowledgeRetriever);
+        WeeklyHealthContentSkill weekly = new WeeklyHealthContentSkill(weeklyService, generator,
+                knowledgeRetriever, draftRepository, publishDraftService, revisionRepository);
         weekly.handle(context, session("GENERATE_WEEKLY_PLAN"),
                 Map.of("weekStart", "2026-08-03", "goal", "健康生活"));
         weekly.executeConfirmed(context, session("CONFIRM_WEEKLY_PLAN"), Map.of("weekStart", "2026-08-03"));
-        ContentDraftPipelineSkill pipeline = new ContentDraftPipelineSkill(
-                weeklyService, draftRepository, publishDraftService);
+        WeeklyHealthContentSkill pipeline = new WeeklyHealthContentSkill(weeklyService, generator,
+                knowledgeRetriever, draftRepository, publishDraftService, revisionRepository);
         SkillResult<?> created = pipeline.handle(context, session("CREATE_DRAFT_FROM_DAY_PLAN"),
                 Map.of("weekStart", "2026-08-03", "dayIndex", 0));
         long draftId = ((com.example.ilinkbot.db.repository.content.PublishDraftPhase2Repository.DraftRow)
                 created.structuredData()).id();
 
-        DraftReviewSkill review = new DraftReviewSkill(draftRepository, revisionRepository, publishDraftService);
+        WeeklyHealthContentSkill review = new WeeklyHealthContentSkill(weeklyService, generator,
+                knowledgeRetriever, draftRepository, publishDraftService, revisionRepository);
         SkillResult<?> prepare = review.handle(context, session("APPROVE_DRAFT"), Map.of("draftId", draftId));
         assertThat(prepare.status()).isEqualTo(SkillStatus.NEEDS_CONFIRMATION);
         SkillResult<?> executed = review.executeConfirmed(context, session("APPROVE_DRAFT"),

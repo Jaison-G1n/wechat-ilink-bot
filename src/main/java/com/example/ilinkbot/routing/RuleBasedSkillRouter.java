@@ -83,23 +83,39 @@ public class RuleBasedSkillRouter {
         }
         if (containsAny(text, "根据周计划", "生成这一天的草稿", "生成小红书笔记", "写标题和正文", "生成草稿")
                 || (text.contains("生成") && text.contains("笔记"))) {
-            return RouteDecision.skill(RelationType.NEW_TOPIC, "CONTENT_DRAFT_PIPELINE",
+            return RouteDecision.skill(RelationType.NEW_TOPIC, "WEEKLY_HEALTH_CONTENT",
                     "CREATE_DRAFT_FROM_DAY_PLAN", Map.of(), 85, RiskLevel.GENERATE, "DRAFT_CREATE");
         }
-        if (containsAny(text, "查看草稿", "修改标题", "改正文", "重新生成话题", "重新生成标题", "重写标题")) {
-            String action = containsAny(text, "标题") ? "REGENERATE_TITLE"
-                    : containsAny(text, "正文") ? "REGENERATE_BODY"
-                    : containsAny(text, "话题") ? "REGENERATE_TOPICS"
-                    : "VIEW_DRAFT";
-            return RouteDecision.skill(RelationType.NEW_TOPIC, "DRAFT_REVIEW", action, Map.of(),
-                    85, RiskLevel.READ, "DRAFT_REVIEW");
+        if (containsAny(text, "查看草稿")) {
+            return RouteDecision.skill(RelationType.NEW_TOPIC, "WEEKLY_HEALTH_CONTENT",
+                    "VIEW_DRAFT", Map.of(), 85, RiskLevel.READ, "DRAFT_VIEW");
+        }
+        if (containsAny(text, "修改标题")) {
+            return RouteDecision.skill(RelationType.NEW_TOPIC, "WEEKLY_HEALTH_CONTENT",
+                    "UPDATE_TITLE", Map.of(), 85, RiskLevel.WRITE, "DRAFT_UPDATE_TITLE");
+        }
+        if (containsAny(text, "改正文")) {
+            return RouteDecision.skill(RelationType.NEW_TOPIC, "WEEKLY_HEALTH_CONTENT",
+                    "UPDATE_BODY", Map.of(), 85, RiskLevel.WRITE, "DRAFT_UPDATE_BODY");
+        }
+        if (containsAny(text, "重新生成标题", "重写标题")) {
+            return RouteDecision.skill(RelationType.NEW_TOPIC, "WEEKLY_HEALTH_CONTENT",
+                    "REGENERATE_TITLE", Map.of(), 85, RiskLevel.GENERATE, "DRAFT_REGENERATE_TITLE");
+        }
+        if (containsAny(text, "重新生成正文")) {
+            return RouteDecision.skill(RelationType.NEW_TOPIC, "WEEKLY_HEALTH_CONTENT",
+                    "REGENERATE_BODY", Map.of(), 85, RiskLevel.GENERATE, "DRAFT_REGENERATE_BODY");
+        }
+        if (containsAny(text, "重新生成话题")) {
+            return RouteDecision.skill(RelationType.NEW_TOPIC, "WEEKLY_HEALTH_CONTENT",
+                    "REGENERATE_TOPICS", Map.of(), 85, RiskLevel.GENERATE, "DRAFT_REGENERATE_TOPICS");
         }
         if (containsAny(text, "批准草稿", "确认批准")) {
-            return RouteDecision.skill(RelationType.NEW_TOPIC, "DRAFT_REVIEW",
+            return RouteDecision.skill(RelationType.NEW_TOPIC, "WEEKLY_HEALTH_CONTENT",
                     "APPROVE_DRAFT", Map.of(), 85, RiskLevel.WRITE, "DRAFT_APPROVE");
         }
         if (containsAny(text, "驳回草稿", "退回草稿")) {
-            return RouteDecision.skill(RelationType.NEW_TOPIC, "DRAFT_REVIEW",
+            return RouteDecision.skill(RelationType.NEW_TOPIC, "WEEKLY_HEALTH_CONTENT",
                     "REJECT_DRAFT", Map.of(), 85, RiskLevel.WRITE, "DRAFT_REJECT");
         }
         return null;
