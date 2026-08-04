@@ -53,6 +53,8 @@ import com.example.ilinkbot.service.exercise.UserHealthProfileService;
 import com.example.ilinkbot.service.exercise.WorkoutPlanService;
 import com.example.ilinkbot.service.grocery.GroceryService;
 import com.example.ilinkbot.service.health.HealthSafetyService;
+import com.example.ilinkbot.service.memory.UserMemoryService;
+import com.example.ilinkbot.db.repository.memory.UserMemoryRepository;
 import com.example.ilinkbot.service.nutrition.NutritionService;
 import com.example.ilinkbot.service.pantry.PantryService;
 import com.example.ilinkbot.service.recipe.RecipeRequirementService;
@@ -167,7 +169,9 @@ class SkillPipelineIntegrationTests {
         conversationIdResolver = new ConversationIdResolver(properties);
         RequestContextFactory requestFactory = new RequestContextFactory(
                 conversationIdResolver, userResolver, clock);
-        ContextAssembler assembler = new ContextAssembler(runtimeStore, sessionStore, confirmationRuntime);
+        ContextAssembler assembler = new ContextAssembler(runtimeStore, sessionStore, confirmationRuntime,
+                new UserMemoryService(new UserMemoryRepository(SkillRuntimeTestSupport.jdbc(dataSource)), clock),
+                properties);
         ControlCommandMatcher controlMatcher = new ControlCommandMatcher();
         ExpectedInputMatcher expectedMatcher = new ExpectedInputMatcher(clock);
         RuleBasedSkillRouter ruleRouter = new RuleBasedSkillRouter();
@@ -177,7 +181,7 @@ class SkillPipelineIntegrationTests {
         pipeline = new SkillMessagePipeline(
                 properties, requestFactory, assembler, runtimeStore, sessionStore, controlMatcher,
                 expectedMatcher, ruleRouter, intentRouter, legacy, execution, summaryService, registry, clock,
-                new FastTextRouteClassifier());
+                new FastTextRouteClassifier(), new RoutingMetricsRecorder(auditRuntime, clock));
     }
 
     @Test

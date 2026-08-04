@@ -24,6 +24,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.time.Instant;
+import java.time.Duration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
@@ -59,6 +61,7 @@ public class SkillMessagePipeline {
     private final SkillRegistry skillRegistry;
     private final ClockProvider clockProvider;
     private final FastTextRouteClassifier fastTextRouteClassifier;
+    private final RoutingMetricsRecorder routingMetricsRecorder;
 
     public SkillMessagePipeline(
             SkillRuntimeProperties properties,
@@ -75,7 +78,8 @@ public class SkillMessagePipeline {
             ConversationSummaryService conversationSummaryService,
             SkillRegistry skillRegistry,
             ClockProvider clockProvider,
-            FastTextRouteClassifier fastTextRouteClassifier
+            FastTextRouteClassifier fastTextRouteClassifier,
+            RoutingMetricsRecorder routingMetricsRecorder
     ) {
         this.properties = properties;
         this.requestContextFactory = requestContextFactory;
@@ -92,6 +96,7 @@ public class SkillMessagePipeline {
         this.skillRegistry = skillRegistry;
         this.clockProvider = clockProvider;
         this.fastTextRouteClassifier = fastTextRouteClassifier;
+        this.routingMetricsRecorder = routingMetricsRecorder;
     }
 
     public Optional<TextRouteResult> route(String userId, String text, String contextToken, String inboundMessageId) {
@@ -102,30 +107,72 @@ public class SkillMessagePipeline {
         if (request.resolvedDatabaseUserId() == null) {
             return Optional.empty();
         }
+        return route(request, text);
+    }
+
+    /** 统一路由入口：HTTP 与微信共用同一管线，request 由 RequestContextFactory 构建。 */
+    public Optional<TextRouteResult> route(RequestContext request, String text) {
+        if (!properties.isEnabled() || request.resolvedDatabaseUserId() == null) {
+            return Optional.empty();
+        }
+        Instant startedAt = clockProvider.now();
+        RoutingObservation observation = new RoutingObservation();
+        try {
+            return doRoute(request, text, observation);
+        } finally {
+            observation.totalLatencyMs = Duration.between(startedAt, clockProvider.now()).toMillis();
+            routingMetricsRecorder.record(request, observation, startedAt);
+        }
+    }
+
+    private Optional<TextRouteResult> doRoute(
+            RequestContext request,
+            String text,
+            RoutingObservation observation
+    ) {
         ContextAssembler.AssembledContext assembled = contextAssembler.assemble(request);
         ConversationRuntimeContext runtime = assembled.runtime();
         Optional<SkillSession> active = assembled.activeSession();
 
         ControlCommand command = controlCommandMatcher.match(text);
         if (command.type() != ControlCommandType.NONE) {
+            observation.finalRouteSource = "CONTROL";
+            observation.relation = command.type().name();
+            observation.responseStatus = "HANDLED";
             return Optional.of(handleControl(request, runtime, active, command));
         }
 
         Optional<TextRouteResult> fieldAnswer = tryFieldAnswer(request, runtime, active, text);
         if (fieldAnswer.isPresent()) {
+            observation.markExpectedInput();
             return fieldAnswer;
         }
 
         Optional<TextRouteResult> vague = handleVagueAffirmation(request, runtime, active, text);
         if (vague.isPresent()) {
+            observation.finalRouteSource = "VAGUE";
+            observation.responseStatus = "HANDLED";
             return vague;
+        }
+
+        if (isPublishRequest(text)) {
+            observation.finalRouteSource = "PUBLISH_REJECTED";
+            observation.responseStatus = "REJECTED";
+            observation.markClarification();
+            return Optional.of(TextRouteResult.handled(
+                    "当前阶段只完成草稿和审核，发布能力尚未启用。下一步：继续完善草稿或提交人工审核。"));
         }
 
         RouteDecision decision = ruleBasedSkillRouter.classify(text);
         if (decision.routeType() == RouteType.LEGACY_DELEGATE) {
+            observation.markLegacy(decision.relation().name());
+            observation.decision = decision.toString();
             return handleLegacy(request, runtime, active, decision);
         }
         if (decision.routeType() == RouteType.SKILL) {
+            observation.markRule(decision.relation().name(), decision.skillCode(), decision.actionCode(),
+                    decision.riskLevel() == null ? "" : decision.riskLevel().name());
+            observation.decision = decision.toString();
             return Optional.of(handleSkill(request, runtime, active, decision, text));
         }
 
@@ -133,15 +180,50 @@ public class SkillMessagePipeline {
             // 旧工具域（FastTextRouteClassifier 明确 TOOL_AGENT）不交给意图模型，
             // 避免“查询小红书笔记/提醒”等被模型幻觉路由进 Skill，直接回退旧路由。
             if (fastTextRouteClassifier.classify(text) == FastTextRoute.TOOL_AGENT) {
+                observation.markFallback("TOOL_AGENT", "LEGACY_TOOL_DOMAIN");
                 return trackUnrelatedTurn(request, runtime, active);
             }
+            long modelStartedAt = System.nanoTime();
             RouteDecision modelDecision = intentModelRouter.route(text, List.copyOf(skillRegistry.codes()));
+            observation.markModel(
+                    (int) Duration.ofNanos(System.nanoTime() - modelStartedAt).toMillis(),
+                    "intent-model");
+            observation.decision = modelDecision.toString();
+            observation.relation = modelDecision.relation().name();
+            observation.routeCandidateCount = skillRegistry.codes().size();
+            if (modelDecision.relation() == RelationType.AMBIGUOUS) {
+                observation.markClarification();
+            }
             if (modelDecision.routeType() == RouteType.SKILL) {
+                observation.skillCode = modelDecision.skillCode() == null ? "" : modelDecision.skillCode();
+                observation.actionCode = modelDecision.actionCode() == null ? "" : modelDecision.actionCode();
+                observation.riskLevel = modelDecision.riskLevel() == null ? "" : modelDecision.riskLevel().name();
                 return Optional.of(handleSkill(request, runtime, active, modelDecision, text));
             }
         }
 
+        if (!StringUtils.hasText(observation.finalRouteSource)) {
+            observation.markFallback(fastTextRouteClassifier.classify(text).name(), "NO_ROUTE_MATCHED");
+        }
         return trackUnrelatedTurn(request, runtime, active);
+    }
+
+    /** 草稿/笔记发布意图：明确拒绝而非伪装成功；周计划发布等旧链路不受影响。 */
+    private boolean isPublishRequest(String text) {
+        if (!StringUtils.hasText(text)) {
+            return false;
+        }
+        return containsAny(text, "发布草稿", "发到小红书", "发小红书", "把草稿发")
+                || (containsAny(text, "发布", "发出去") && containsAny(text, "草稿", "笔记"));
+    }
+
+    private boolean containsAny(String text, String... values) {
+        for (String value : values) {
+            if (text.contains(value)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** skill 会话中的模糊肯定词由 Skill 接管，绝不落回 agent Tool 去“确认”或乱触发工具。 */
