@@ -447,7 +447,7 @@ public class WeeklyHealthPublishingService {
 
     private WeeklyWorkflowResult resultFrom(WeeklyPlanRecord plan, WeeklyPublishTaskRecord task,
             BigDecimal target, BigDecimal budget, List<WeeklyDayPlan> generatedDays) {
-        return resultFrom(plan, task, target, budget, generatedDays, null, false);
+        return resultFrom(plan, task, target, budget, generatedDays, null, true);
     }
 
     private WeeklyWorkflowResult resultFrom(WeeklyPlanRecord plan, WeeklyPublishTaskRecord task,

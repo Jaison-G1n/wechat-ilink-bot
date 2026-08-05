@@ -78,4 +78,38 @@ class WeeklyHealthPublishingAdjustmentTests {
                 eq(new BigDecimal("200")), contains("把周三换成鸡胸肉"), eq(List.of()));
         verify(executor, org.mockito.Mockito.never()).submit(any(Runnable.class));
     }
+
+    /** 幂等复用已有计划时，菜单已通过预算门槛，预览必须显示预算内而非超出预算。 */
+    @Test
+    void prepareReusesExistingPlanAndReportsWithinBudget() {
+        BotUserResolver userResolver = mock(BotUserResolver.class);
+        PantryService pantryService = mock(PantryService.class);
+        WeeklyPlanRepository planRepository = mock(WeeklyPlanRepository.class);
+        WeeklyPublishTaskRepository taskRepository = mock(WeeklyPublishTaskRepository.class);
+        WeeklyMenuGenerationService menuService = mock(WeeklyMenuGenerationService.class);
+        ExecutorService executor = mock(ExecutorService.class);
+        WeeklyHealthPublishingService service = new WeeklyHealthPublishingService(
+                userResolver, pantryService, planRepository, taskRepository,
+                null, null, null, null, menuService, executor);
+        when(userResolver.requireDatabaseUserId("wx-user")).thenReturn(7L);
+        String uniqueKey = "wechat_weekly_health_7_2026-08-03";
+        WeeklyPlanRecord plan = new WeeklyPlanRecord(
+                8L, 7L, "2026-08-03", "{}", "{}", "[]", "[]",
+                "{\"peopleCount\":1,\"budget\":200,\"publishTime\":\"20:00\",\"dietaryRestrictions\":\"不吃辣\"}",
+                null, uniqueKey, null, null, null);
+        WeeklyPublishTaskRecord task = new WeeklyPublishTaskRecord(
+                2L, 7L, 8L, "AWAITING_CONFIRMATION", "20:00", "Asia/Shanghai",
+                uniqueKey, "", null, null);
+        when(planRepository.findByUniqueKey(7L, uniqueKey)).thenReturn(Optional.of(plan));
+        when(taskRepository.findByPlanIdAndUserId(8L, 7L)).thenReturn(Optional.of(task));
+
+        var result = service.prepare("wx-user", 1, new BigDecimal("200"), "不吃辣",
+                "2026-08-03", "20:00", false);
+
+        assertThat(result.success()).isTrue();
+        assertThat(result.status()).isEqualTo("AWAITING_CONFIRMATION");
+        assertThat(result.withinBudget()).isTrue();
+        assertThat(result.weeklyPlanId()).isEqualTo(8L);
+        verify(menuService, org.mockito.Mockito.never()).generate(any(), anyInt(), any(), any(), any());
+    }
 }
