@@ -1,4 +1,4 @@
-package com.example.ilinkbot.service.voice.voiceswitch;
+package com.example.ilinkbot.service.voice;
 
 /**
  * Maps a VoiceStyle to an actual TTS voice ID.

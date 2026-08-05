@@ -42,9 +42,22 @@ class RuleBasedSkillRouterTests {
     }
 
     @Test
-    void weeklyPublishingIsNotConsumedBySkills() {
+    void weeklyPublishingRoutesToWeeklyPublishSkill() {
         RouteDecision decision = router.classify("请重新生成一周健康菜单，预算100元，每天20:00定时发布到小红书");
-        assertThat(decision.routeType()).isEqualTo(RouteType.NONE);
+        assertThat(decision.routeType()).isEqualTo(RouteType.SKILL);
+        assertThat(decision.skillCode()).isEqualTo("WEEKLY_PUBLISH");
+        assertThat(decision.actionCode()).isEqualTo("PREPARE_WEEKLY_PLAN");
+        assertThat(decision.extractedParameters().get("budget")).isEqualTo(100.0);
+        assertThat(decision.extractedParameters().get("publishTime")).isEqualTo("20:00");
+    }
+
+    @Test
+    void singleNoteEditRoutesToXiaohongshuPublishSkill() {
+        RouteDecision title = router.classify("把标题改成减脂早餐");
+        assertThat(title.skillCode()).isEqualTo("XIAOHONGSHU_PUBLISH");
+        assertThat(title.actionCode()).isEqualTo("UPDATE_TITLE");
+        assertThat(router.classify("重新生成标题").actionCode()).isEqualTo("REGENERATE_TITLE");
+        assertThat(router.classify("看看草稿").actionCode()).isEqualTo("VIEW_NOTE");
     }
 
     @Test

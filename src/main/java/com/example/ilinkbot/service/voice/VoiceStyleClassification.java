@@ -1,4 +1,4 @@
-package com.example.ilinkbot.service.voice.voiceswitch;
+package com.example.ilinkbot.service.voice;
 
 /**
  * Classifies user input into a VoiceStyle using keyword matching.

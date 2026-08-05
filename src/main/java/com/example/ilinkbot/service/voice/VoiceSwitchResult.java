@@ -1,4 +1,4 @@
-package com.example.ilinkbot.service.voice.voiceswitch;
+package com.example.ilinkbot.service.voice;
 
 /**
  * Result of a voice switch operation.

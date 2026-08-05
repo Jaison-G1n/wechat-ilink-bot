@@ -1,5 +1,7 @@
 package com.example.ilinkbot.routing;
 
+import com.example.ilinkbot.skill.impl.XiaohongshuPublishSkill;
+import com.example.ilinkbot.skill.impl.WeeklyPublishSkill;
 import com.example.ilinkbot.skill.api.RiskLevel;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -8,12 +10,14 @@ import java.util.regex.Pattern;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
-/** 高置信规则路由：三个 Skill + 只读旧能力委托；不确定返回 NONE。 */
+/** 高置信规则路由：多个 Skill + 只读旧能力委托；不确定返回 NONE。 */
 @Component
 public class RuleBasedSkillRouter {
 
     private static final Pattern PEOPLE = Pattern.compile("(\\d+|[一二两三四五六七八九十]+)\\s*(?:个)?人");
     private static final Pattern BUDGET = Pattern.compile("预算\\s*(\\d+(?:\\.\\d+)?)\\s*(?:元|块)?");
+    private static final Pattern WEEK_START = Pattern.compile("(\\d{4}-\\d{2}-\\d{2})");
+    private static final Pattern PUBLISH_TIME = Pattern.compile("(\\d{1,2}:\\d{2})");
     private static final Pattern DISTANCE = Pattern.compile("(\\d+(?:\\.\\d+)?)\\s*公里");
     private static final Pattern MINUTES = Pattern.compile("(\\d+)\\s*分钟");
 
@@ -22,8 +26,20 @@ public class RuleBasedSkillRouter {
             return RouteDecision.none();
         }
         String value = text.trim();
-        if (isWeeklyPublishing(value)) {
-            return RouteDecision.none();
+
+        RouteDecision weekly = weeklyPublish(value);
+        if (weekly != null) {
+            return weekly;
+        }
+
+        RouteDecision xhs = xiaohongshuPublish(value);
+        if (xhs != null) {
+            return xhs;
+        }
+
+        RouteDecision xhsEdit = singleNoteEdit(value);
+        if (xhsEdit != null) {
+            return xhsEdit;
         }
 
         RouteDecision mixed = mixedDinnerAndReadOnly(value);
@@ -34,11 +50,6 @@ public class RuleBasedSkillRouter {
         RouteDecision legacy = legacyReadOnly(value);
         if (legacy != null) {
             return legacy;
-        }
-
-        RouteDecision content = content(value);
-        if (content != null) {
-            return content;
         }
 
         RouteDecision workout = workout(value);
@@ -55,53 +66,108 @@ public class RuleBasedSkillRouter {
         return dinner == null ? RouteDecision.none() : dinner;
     }
 
-    /** 第二阶段新增 Skill 的明显表达。 */
-    private RouteDecision content(String text) {
-        if (containsAny(text, "记住", "以后都", "我的偏好", "帮我记")) {
-            return RouteDecision.skill(RelationType.NEW_TOPIC, "USER_PREFERENCE_MEMORY",
-                    "REMEMBER_PREFERENCE", Map.of(), 85, RiskLevel.WRITE, "MEMORY_REMEMBER");
+    /** 周计划发布：明确的周计划/七天菜单话术优先走 Skill；未命中的表达由 agent 工具兜底。 */
+    private RouteDecision weeklyPublish(String text) {
+        boolean weeklyWord = containsAny(text, "周计划", "一周", "本周", "下周", "这周", "七天",
+                "下周菜单", "一周菜单");
+        boolean menuWord = containsAny(text, "菜单", "菜谱");
+        boolean publishWord = containsAny(text, "发布", "定时");
+        boolean arrangeWord = containsAny(text, "安排", "生成", "准备", "帮我", "规划");
+        boolean statusWord = containsAny(text, "状态", "进度");
+        boolean adjustWord = containsAny(text, "调整", "改成", "换", "修改", "重来");
+        if (!((weeklyWord && (publishWord || arrangeWord || adjustWord || statusWord))
+                || (menuWord && publishWord))) {
+            return null;
         }
-        if (containsAny(text, "忘记", "忘掉")) {
-            return RouteDecision.skill(RelationType.NEW_TOPIC, "USER_PREFERENCE_MEMORY",
-                    "FORGET_PREFERENCE", Map.of(), 85, RiskLevel.WRITE, "MEMORY_FORGET");
+        if (statusWord) {
+            return RouteDecision.skill(RelationType.NEW_TOPIC, WeeklyPublishSkill.CODE,
+                    WeeklyPublishSkill.ACTION_STATUS, Map.of(), 85, RiskLevel.READ, "WEEKLY_STATUS");
         }
-        if (containsAny(text, "你记得我什么", "记得什么", "我的偏好有哪些", "查看我的偏好")) {
-            return RouteDecision.skill(RelationType.NEW_TOPIC, "USER_PREFERENCE_MEMORY",
-                    "LIST_MEMORIES", Map.of(), 85, RiskLevel.READ, "MEMORY_LIST");
+        if (adjustWord && !containsAny(text, "生成", "安排", "发布", "准备")) {
+            return RouteDecision.skill(RelationType.NEW_TOPIC, WeeklyPublishSkill.CODE,
+                    WeeklyPublishSkill.ACTION_ADJUST, Map.of("adjustmentRequest", text), 85,
+                    RiskLevel.GENERATE, "WEEKLY_ADJUST");
         }
-        if ((containsAny(text, "一周内容", "周内容", "一周选题", "下周饮食", "一周的健康内容", "一周的选题")
-                || (text.contains("周") && containsAny(text, "内容", "选题")))
-                && containsAny(text, "计划", "安排", "生成", "帮我")) {
-            return RouteDecision.skill(RelationType.NEW_TOPIC, "WEEKLY_HEALTH_CONTENT",
-                    "GENERATE_WEEKLY_PLAN", Map.of(), 88, RiskLevel.GENERATE, "WEEKLY_CONTENT");
+        return RouteDecision.skill(RelationType.NEW_TOPIC, WeeklyPublishSkill.CODE,
+                WeeklyPublishSkill.ACTION_PREPARE, weeklyParameters(text), 88,
+                RiskLevel.GENERATE, "WEEKLY_PUBLISH");
+    }
+
+    private Map<String, Object> weeklyParameters(String text) {
+        Map<String, Object> parameters = new LinkedHashMap<>();
+        Matcher people = PEOPLE.matcher(text);
+        if (people.find()) {
+            Integer count = people.group(1).matches("\\d+")
+                    ? Integer.valueOf(people.group(1))
+                    : ExpectedInputMatcher.chineseNumber(people.group(1));
+            if (count != null) {
+                parameters.put("peopleCount", count);
+            }
         }
-        if (containsAny(text, "根据周计划", "生成这一天的草稿", "生成小红书笔记", "写标题和正文", "生成草稿")
-                || (text.contains("生成") && text.contains("笔记"))) {
-            return RouteDecision.skill(RelationType.NEW_TOPIC, "CONTENT_DRAFT_PIPELINE",
-                    "CREATE_DRAFT_FROM_DAY_PLAN", Map.of(), 85, RiskLevel.GENERATE, "DRAFT_CREATE");
+        Matcher budget = BUDGET.matcher(text);
+        if (budget.find()) {
+            parameters.put("budget", Double.valueOf(budget.group(1)));
         }
-        if (containsAny(text, "查看草稿", "修改标题", "改正文", "重新生成话题", "重新生成标题", "重写标题")) {
-            String action = containsAny(text, "标题") ? "REGENERATE_TITLE"
-                    : containsAny(text, "正文") ? "REGENERATE_BODY"
-                    : containsAny(text, "话题") ? "REGENERATE_TOPICS"
-                    : "VIEW_DRAFT";
-            return RouteDecision.skill(RelationType.NEW_TOPIC, "DRAFT_REVIEW", action, Map.of(),
-                    85, RiskLevel.READ, "DRAFT_REVIEW");
+        Matcher week = WEEK_START.matcher(text);
+        if (week.find()) {
+            parameters.put("weekStart", week.group(1));
         }
-        if (containsAny(text, "批准草稿", "确认批准")) {
-            return RouteDecision.skill(RelationType.NEW_TOPIC, "DRAFT_REVIEW",
-                    "APPROVE_DRAFT", Map.of(), 85, RiskLevel.WRITE, "DRAFT_APPROVE");
+        Matcher time = PUBLISH_TIME.matcher(text);
+        if (time.find()) {
+            parameters.put("publishTime", time.group(1));
         }
-        if (containsAny(text, "驳回草稿", "退回草稿")) {
-            return RouteDecision.skill(RelationType.NEW_TOPIC, "DRAFT_REVIEW",
-                    "REJECT_DRAFT", Map.of(), 85, RiskLevel.WRITE, "DRAFT_REJECT");
+        return parameters;
+    }
+
+    /** 小红书发布意图：主题生成草稿，预览确认后发布。 */
+    private RouteDecision xiaohongshuPublish(String text) {
+        if (containsAny(text, "发布到小红书", "发到小红书", "发一篇小红书", "发一条小红书",
+                "发布小红书", "发小红书", "把草稿发到小红书", "发笔记到小红书")
+                || (containsAny(text, "小红书") && containsAny(text, "发布", "发一篇", "发一条", "发出去"))) {
+            return RouteDecision.skill(RelationType.NEW_TOPIC, XiaohongshuPublishSkill.CODE,
+                    XiaohongshuPublishSkill.ACTION_PREPARE, Map.of(), 88,
+                    RiskLevel.GENERATE, "XHS_PUBLISH");
         }
         return null;
     }
 
-    private boolean isWeeklyPublishing(String text) {
-        boolean publishing = containsAny(text, "发布", "定时");
-        return publishing && containsAny(text, "一周", "本周", "周计划", "七天", "菜单", "菜谱", "确认发布");
+    /** 单篇测试草稿：确认发布前的查看 / 手动修改 / AI 重新生成。 */
+    private RouteDecision singleNoteEdit(String text) {
+        if (containsAny(text, "看看草稿", "查看草稿", "看下草稿", "再看一眼", "查看笔记", "看看笔记")) {
+            return RouteDecision.skill(RelationType.NEW_TOPIC, XiaohongshuPublishSkill.CODE,
+                    XiaohongshuPublishSkill.ACTION_VIEW, Map.of(), 85, RiskLevel.READ, "XHS_VIEW");
+        }
+        if (containsAny(text, "重新生成标题", "重写标题", "重新写标题")) {
+            return RouteDecision.skill(RelationType.NEW_TOPIC, XiaohongshuPublishSkill.CODE,
+                    XiaohongshuPublishSkill.ACTION_REGENERATE_TITLE, Map.of(), 85,
+                    RiskLevel.GENERATE, "XHS_REGENERATE_TITLE");
+        }
+        if (containsAny(text, "重新生成正文", "重写正文", "重新写正文")) {
+            return RouteDecision.skill(RelationType.NEW_TOPIC, XiaohongshuPublishSkill.CODE,
+                    XiaohongshuPublishSkill.ACTION_REGENERATE_BODY, Map.of(), 85,
+                    RiskLevel.GENERATE, "XHS_REGENERATE_BODY");
+        }
+        if (containsAny(text, "重新生成话题", "重新生成标签", "重写话题")) {
+            return RouteDecision.skill(RelationType.NEW_TOPIC, XiaohongshuPublishSkill.CODE,
+                    XiaohongshuPublishSkill.ACTION_REGENERATE_TOPICS, Map.of(), 85,
+                    RiskLevel.GENERATE, "XHS_REGENERATE_TOPICS");
+        }
+        if (containsAny(text, "改标题", "修改标题", "标题改成", "标题改为", "标题换成", "换个标题", "换标题")) {
+            return RouteDecision.skill(RelationType.NEW_TOPIC, XiaohongshuPublishSkill.CODE,
+                    XiaohongshuPublishSkill.ACTION_UPDATE_TITLE, Map.of(), 85,
+                    RiskLevel.WRITE, "XHS_UPDATE_TITLE");
+        }
+        if (containsAny(text, "改正文", "修改正文", "正文改成", "正文改为", "正文换成")) {
+            return RouteDecision.skill(RelationType.NEW_TOPIC, XiaohongshuPublishSkill.CODE,
+                    XiaohongshuPublishSkill.ACTION_UPDATE_BODY, Map.of(), 85,
+                    RiskLevel.WRITE, "XHS_UPDATE_BODY");
+        }
+        if (containsAny(text, "改话题", "修改话题", "话题改成", "话题改为", "话题换成", "改标签", "修改标签")) {
+            return RouteDecision.skill(RelationType.NEW_TOPIC, XiaohongshuPublishSkill.CODE,
+                    XiaohongshuPublishSkill.ACTION_UPDATE_TOPICS, Map.of(), 85,
+                    RiskLevel.WRITE, "XHS_UPDATE_TOPICS");
+        }
+        return null;
     }
 
     private RouteDecision mixedDinnerAndReadOnly(String text) {

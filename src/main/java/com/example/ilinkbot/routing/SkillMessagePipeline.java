@@ -135,7 +135,7 @@ public class SkillMessagePipeline {
         Optional<SkillSession> active = assembled.activeSession();
 
         ControlCommand command = controlCommandMatcher.match(text);
-        if (command.type() != ControlCommandType.NONE) {
+        if (command.type() != ControlCommandType.NONE && hasSkillState(runtime, active)) {
             observation.finalRouteSource = "CONTROL";
             observation.relation = command.type().name();
             observation.responseStatus = "HANDLED";
@@ -155,14 +155,6 @@ public class SkillMessagePipeline {
             return vague;
         }
 
-        if (isPublishRequest(text)) {
-            observation.finalRouteSource = "PUBLISH_REJECTED";
-            observation.responseStatus = "REJECTED";
-            observation.markClarification();
-            return Optional.of(TextRouteResult.handled(
-                    "当前阶段只完成草稿和审核，发布能力尚未启用。下一步：继续完善草稿或提交人工审核。"));
-        }
-
         RouteDecision decision = ruleBasedSkillRouter.classify(text);
         if (decision.routeType() == RouteType.LEGACY_DELEGATE) {
             observation.markLegacy(decision.relation().name());
@@ -174,6 +166,15 @@ public class SkillMessagePipeline {
                     decision.riskLevel() == null ? "" : decision.riskLevel().name());
             observation.decision = decision.toString();
             return Optional.of(handleSkill(request, runtime, active, decision, text));
+        }
+
+        // 规则未命中任何技能时才拒绝普通发布意图（小红书发布技能优先）。
+        if (isPublishRequest(text)) {
+            observation.finalRouteSource = "PUBLISH_REJECTED";
+            observation.responseStatus = "REJECTED";
+            observation.markClarification();
+            return Optional.of(TextRouteResult.handled(
+                    "当前阶段只完成草稿和审核，发布能力尚未启用。下一步：继续完善草稿或提交人工审核。"));
         }
 
         if (shouldAskModel(text)) {
@@ -206,6 +207,18 @@ public class SkillMessagePipeline {
             observation.markFallback(fastTextRouteClassifier.classify(text).name(), "NO_ROUTE_MATCHED");
         }
         return trackUnrelatedTurn(request, runtime, active);
+    }
+
+    /** 仅当存在技能会话/暂停会话/待确认时，控制词才由技能管线接管，否则放行给后续路由。 */
+    private boolean hasSkillState(ConversationRuntimeContext runtime, Optional<SkillSession> active) {
+        if (active.isPresent()) {
+            return true;
+        }
+        if (runtime == null) {
+            return false;
+        }
+        return runtime.pendingConfirmationId() != null
+                || (runtime.pausedSkillSessionIds() != null && !runtime.pausedSkillSessionIds().isEmpty());
     }
 
     /** 草稿/笔记发布意图：明确拒绝而非伪装成功；周计划发布等旧链路不受影响。 */
