@@ -19,19 +19,31 @@ import com.example.ilinkbot.model.recipe.PantryItem;
 import com.example.ilinkbot.model.recipe.PlannedIngredient;
 import com.example.ilinkbot.model.recipe.RecipePlanResult;
 import com.example.ilinkbot.model.recipe.UserRecipeRequest;
+import com.example.ilinkbot.context.EphemeralContextStore;
+import com.example.ilinkbot.db.repository.EphemeralContextRepository;
+import com.example.ilinkbot.service.conversation.FollowUpActionHandler;
+import com.example.ilinkbot.service.conversation.RecipeInstructionsFollowUpHandler;
 import com.example.ilinkbot.service.grocery.GroceryService;
 import com.example.ilinkbot.service.conversation.FollowUpConversationService;
 import com.example.ilinkbot.service.nutrition.NutritionService;
 import com.example.ilinkbot.service.pantry.PantryService;
 import com.example.ilinkbot.service.user.BotUserResolver;
+import com.example.ilinkbot.skill.SkillRuntimeTestSupport;
 import java.math.BigDecimal;
+import java.nio.file.Path;
+import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
+import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.mockito.ArgumentCaptor;
 
 class RecipeChatServiceTests {
+
+    @TempDir
+    Path tempDir;
 
     private RecipeRequirementService requirementService;
     private RecipeService recipeService;
@@ -50,7 +62,14 @@ class RecipeChatServiceTests {
         groceryService = mock(GroceryService.class);
         nutritionService = mock(NutritionService.class);
         botUserResolver = mock(BotUserResolver.class);
-        followUpConversationService = new FollowUpConversationService(Duration.ofMinutes(10));
+        DataSource dataSource = SkillRuntimeTestSupport.dataSource(tempDir, "recipe-chat.sqlite");
+        SkillRuntimeTestSupport.migrate(dataSource);
+        var mapper = SkillRuntimeTestSupport.mapper();
+        EphemeralContextStore store = new EphemeralContextStore(
+                new EphemeralContextRepository(SkillRuntimeTestSupport.jdbc(dataSource)), mapper);
+        FollowUpActionHandler handler = new RecipeInstructionsFollowUpHandler(recipeService, mapper);
+        followUpConversationService = new FollowUpConversationService(
+                store, mapper, List.of(handler), Duration.ofMinutes(10), Clock.systemUTC());
         service = new RecipeChatService(requirementService, recipeService, pantryService,
                 groceryService, nutritionService, botUserResolver, followUpConversationService);
         when(botUserResolver.requireDatabaseUserId("wx-user")).thenReturn(1L);

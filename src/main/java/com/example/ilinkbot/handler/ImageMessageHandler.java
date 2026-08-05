@@ -203,6 +203,17 @@ public class ImageMessageHandler {
         return StringUtils.hasText(result.content()) ? result.content() : IMAGE_EMPTY_ANALYSIS_REPLY;
     }
 
+    /** 供 follow-up 跨实例执行使用：反序列化持久化 payload 后复用同一套视觉分析逻辑。 */
+    public String executeStoredImageFollowUp(String userId, String actionName, String payloadJson) {
+        try {
+            StoredImageReference reference = objectMapper.readValue(payloadJson, StoredImageReference.class);
+            return executeStoredImage(reference, ActionType.valueOf(actionName));
+        } catch (Exception exception) {
+            log.debug("Stored image follow-up payload invalid", exception);
+            return "上一张图片已经无法读取了，可以重新发一次图片呀。";
+        }
+    }
+
     private Optional<ImagePayload> loadStoredImage(StoredImageReference reference) {
         try {
             Path path = mediaStorageService.resolve(reference.relativeStoragePath());

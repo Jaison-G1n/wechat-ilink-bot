@@ -401,6 +401,11 @@ public class VoiceReplyService {
         }
     }
 
+    /** 供 follow-up 跨实例执行使用：复用字幕视频提交逻辑。 */
+    public String submitSubtitleVideoFollowUp(String userId, SubtitleVideoRequest request) {
+        return submitSubtitleVideo(userId, request);
+    }
+
     void generateAndSendSubtitleVideo(String userId, SubtitleVideoRequest request) {
         SubtitleVideoService.SubtitleVideoResult result = null;
         try {
