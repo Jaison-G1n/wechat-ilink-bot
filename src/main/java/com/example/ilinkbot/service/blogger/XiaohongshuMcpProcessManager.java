@@ -70,16 +70,18 @@ public class XiaohongshuMcpProcessManager {
     }
 
     private ProcessBuilder buildProcess(String path, int port) throws IOException {
+        // Go flag 的 bool 参数必须用等号形式：`-headless false` 会被解析成 true + 多余位置参数
+        String headlessArg = "-headless=" + properties.isProcessHeadless();
         Path target = Path.of(path);
         if (Files.isDirectory(target)) {
             // Go 项目目录：go run .，-port 参数保证监听配置端口
             ProcessBuilder builder = new ProcessBuilder("go", "run", ".",
-                    "-port", ":" + port, "-headless", String.valueOf(properties.isProcessHeadless()));
+                    "-port", ":" + port, headlessArg);
             builder.directory(target.toFile());
             return builder;
         }
         ProcessBuilder builder = new ProcessBuilder(target.toAbsolutePath().toString(),
-                "-port", ":" + port, "-headless", String.valueOf(properties.isProcessHeadless()));
+                "-port", ":" + port, headlessArg);
         Path parent = target.toAbsolutePath().getParent();
         if (parent != null) {
             builder.directory(parent.toFile());
