@@ -96,8 +96,8 @@ public class WeeklyHealthPublishingService {
 
     /**
      * Builds a new plan when the user explicitly asks to regenerate it. Normal
-     * requests remain idempotent for the same user and Monday, while regeneration
-     * receives a fresh key and cannot silently reuse an already scheduled plan.
+     * requests remain idempotent for the same user, Monday and parameters, while
+     * regeneration receives a fresh key and cannot silently reuse an already scheduled plan.
      */
     public WeeklyWorkflowResult prepare(String ilinkUserId, Integer peopleCount, BigDecimal budget,
             String dietaryRestrictions, String weekStart, String publishTime, boolean forceRegenerate) {
@@ -131,7 +131,8 @@ public class WeeklyHealthPublishingService {
             return WeeklyWorkflowResult.failure("PREPARE", "INVALID_PUBLISH_TIME", "发布时间必须是 HH:mm", List.of("publishTime"));
         }
 
-        String uniqueKey = "wechat_weekly_health_" + userId + "_" + start;
+        String uniqueKey = "wechat_weekly_health_" + userId + "_" + start
+                + "_" + paramsFingerprint(peopleCount, budget, dietaryRestrictions, publishTime);
         if (forceRegenerate) {
             uniqueKey = uniqueKey + "_regenerate_" + System.currentTimeMillis();
         }
@@ -443,6 +444,17 @@ public class WeeklyHealthPublishingService {
         if (plan == null) return new OptionalPlan(null, null);
         WeeklyPublishTaskRecord task = taskRepository.findByPlanIdAndUserId(plan.id(), userId).orElse(null);
         return new OptionalPlan(plan, task);
+    }
+
+    /** 参数指纹：人数/预算/口味/发布时间任一变化都会得到新计划键，同参数重复请求保持幂等复用。 */
+    private String paramsFingerprint(Integer peopleCount, BigDecimal budget,
+            String dietaryRestrictions, String publishTime) {
+        StringBuilder raw = new StringBuilder();
+        raw.append(peopleCount == null ? "" : peopleCount).append('|');
+        raw.append(budget == null ? "" : budget.stripTrailingZeros().toPlainString()).append('|');
+        raw.append(dietaryRestrictions == null ? "" : dietaryRestrictions.trim()).append('|');
+        raw.append(publishTime == null ? "" : publishTime.trim());
+        return Integer.toHexString(raw.toString().hashCode());
     }
 
     private WeeklyWorkflowResult resultFrom(WeeklyPlanRecord plan, WeeklyPublishTaskRecord task,

@@ -100,7 +100,7 @@ class WeeklyHealthPublishingAdjustmentTests {
         WeeklyPublishTaskRecord task = new WeeklyPublishTaskRecord(
                 2L, 7L, 8L, "AWAITING_CONFIRMATION", "20:00", "Asia/Shanghai",
                 uniqueKey, "", null, null);
-        when(planRepository.findByUniqueKey(7L, uniqueKey)).thenReturn(Optional.of(plan));
+        when(planRepository.findByUniqueKey(eq(7L), anyString())).thenReturn(Optional.of(plan));
         when(taskRepository.findByPlanIdAndUserId(8L, 7L)).thenReturn(Optional.of(task));
 
         var result = service.prepare("wx-user", 1, new BigDecimal("200"), "不吃辣",
@@ -111,5 +111,49 @@ class WeeklyHealthPublishingAdjustmentTests {
         assertThat(result.withinBudget()).isTrue();
         assertThat(result.weeklyPlanId()).isEqualTo(8L);
         verify(menuService, org.mockito.Mockito.never()).generate(any(), anyInt(), any(), any(), any());
+    }
+
+    /** 预算变化必须生成新计划，不能复用旧计划；参数指纹键随预算变化。 */
+    @Test
+    void prepareUsesDifferentKeysForDifferentBudgets() {
+        BotUserResolver userResolver = mock(BotUserResolver.class);
+        PantryService pantryService = mock(PantryService.class);
+        WeeklyPlanRepository planRepository = mock(WeeklyPlanRepository.class);
+        WeeklyPublishTaskRepository taskRepository = mock(WeeklyPublishTaskRepository.class);
+        WeeklyMenuGenerationService menuService = mock(WeeklyMenuGenerationService.class);
+        ExecutorService executor = mock(ExecutorService.class);
+        WeeklyHealthPublishingService service = new WeeklyHealthPublishingService(
+                userResolver, pantryService, planRepository, taskRepository,
+                null, null, null, null, menuService, executor);
+        when(userResolver.requireDatabaseUserId("wx-user")).thenReturn(7L);
+        when(planRepository.findByUniqueKey(eq(7L), anyString())).thenReturn(Optional.empty());
+        when(pantryService.listByDatabaseUserId(7L)).thenReturn(PantryResult.list(List.of()));
+        List<WeeklyDayPlan> days = IntStream.range(0, 7)
+                .mapToObj(index -> new WeeklyDayPlan(
+                        LocalDate.of(2026, 8, 3).plusDays(index), List.of(), null, null))
+                .toList();
+        when(menuService.generate(any(), anyInt(), any(), any(), any()))
+                .thenReturn(WeeklyMenuGenerationResult.success(days));
+        when(planRepository.insert(anyLong(), anyString(), anyString(), anyString(), anyString(),
+                anyString(), anyString(), any(), anyString())).thenReturn(
+                new WeeklyPlanRecord(9L, 7L, "2026-08-03", "{}", "{}", "[]", "[]", "{}",
+                        null, "new-key", null, null, null));
+        when(taskRepository.insert(anyLong(), anyLong(), anyString(), anyString(), anyString()))
+                .thenReturn(new WeeklyPublishTaskRecord(
+                        3L, 7L, 9L, "AWAITING_CONFIRMATION", "20:00", "Asia/Shanghai",
+                        "new-key", "", null, null));
+
+        service.prepare("wx-user", 1, new BigDecimal("200"), "不吃辣",
+                "2026-08-03", "20:00", false);
+        service.prepare("wx-user", 1, new BigDecimal("300"), "不吃辣",
+                "2026-08-03", "20:00", false);
+
+        org.mockito.ArgumentCaptor<String> keyCaptor =
+                org.mockito.ArgumentCaptor.forClass(String.class);
+        verify(planRepository, org.mockito.Mockito.times(2)).insert(anyLong(), anyString(), anyString(),
+                anyString(), anyString(), anyString(), anyString(), any(), keyCaptor.capture());
+        List<String> keys = keyCaptor.getAllValues();
+        assertThat(keys).hasSize(2);
+        assertThat(keys.get(0)).isNotEqualTo(keys.get(1));
     }
 }

@@ -106,6 +106,16 @@ class WeeklyPublishSkillTests {
     }
 
     @Test
+    void fromParametersCapturesDietaryPreferences() {
+        WeeklyPublishSkill.WeeklyParameters parsed = skill.fromParameters(Map.of(
+                "userText", "请生成一周健康菜单，1个人，预算500元，特别喜欢吃辣，海鲜牛羊肉要多，每天不一样"));
+        assertThat(parsed.dietaryRestrictions())
+                .contains("喜欢吃辣")
+                .contains("海鲜牛羊肉要多")
+                .contains("每天不一样");
+    }
+
+    @Test
     void confirmFailureCarriesUserVisibleMessage() {
         when(publishingService.confirm(eq("u1"), eq(5L), eq(true), eq(null)))
                 .thenReturn(WeeklyWorkflowResult.failure("CONFIRM", "PUBLISH_TIME_REQUIRED",

@@ -42,7 +42,12 @@ public class WeeklyPublishSkill implements
     private static final Pattern BUDGET = Pattern.compile("预算\\s*(\\d+(?:\\.\\d+)?)\\s*(?:元|块)?");
     private static final Pattern WEEK_START = Pattern.compile("(\\d{4}-\\d{2}-\\d{2})");
     private static final Pattern PUBLISH_TIME = Pattern.compile("(\\d{1,2}[:：]\\d{2})");
-    private static final Pattern AVOID = Pattern.compile("不吃([^，。；\\s、]+)");
+    private static final Pattern DIET_PREFERENCES = Pattern.compile(
+            "不喜欢?吃[^，。；\\s、]{1,12}"
+                    + "|喜欢?吃辣"
+                    + "|不吃[^，。；\\s、]{1,12}"
+                    + "|(?:海鲜|牛羊肉|牛肉|羊肉|肉)[^，。；\\s、]{1,12}"
+                    + "|每天不一样");
 
     private final WeeklyHealthPublishingService publishingService;
 
@@ -137,10 +142,18 @@ public class WeeklyPublishSkill implements
         }
         String dietary = string(source.get("dietaryRestrictions"));
         if (dietary == null) {
-            Matcher matcher = AVOID.matcher(text);
-            if (matcher.find()) {
-                dietary = "不吃" + matcher.group(1);
+            Matcher matcher = DIET_PREFERENCES.matcher(text);
+            StringBuilder collected = new StringBuilder();
+            while (matcher.find()) {
+                String clause = matcher.group().trim();
+                if (!clause.isEmpty() && collected.indexOf(clause) < 0) {
+                    if (collected.length() > 0) {
+                        collected.append("，");
+                    }
+                    collected.append(clause);
+                }
             }
+            dietary = collected.length() > 0 ? collected.toString() : null;
         }
         Boolean force = booleanValue(source.get("forceRegenerate"));
         if (force == null) {
