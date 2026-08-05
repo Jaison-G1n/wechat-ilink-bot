@@ -1,6 +1,9 @@
 package com.example.ilinkbot.service.chat;
 
 import com.example.ilinkbot.config.LargeLanguageModelProperties;
+import com.example.ilinkbot.agent.AgentExecutionContext;
+import com.example.ilinkbot.agent.AgentExecutionContextHolder;
+import com.example.ilinkbot.service.user.BotUserResolver;
 import com.example.ilinkbot.db.enums.MessageDirection;
 import com.example.ilinkbot.db.model.ChatMessageRecord;
 import com.example.ilinkbot.db.service.ChatMessagePersistenceService;
@@ -38,6 +41,7 @@ public class AgentChatService {
     private final ChatMessagePersistenceService chatMessagePersistenceService;
     private final AgentLoopGuard agentLoopGuard;
     private final ExecutorService agentLoopExecutor;
+    private final BotUserResolver botUserResolver;
 
     public AgentChatService(
             @Qualifier("agentChatClient") ChatClient agentChatClient,
@@ -45,7 +49,8 @@ public class AgentChatService {
             LargeLanguageModelProperties properties,
             ChatMessagePersistenceService chatMessagePersistenceService,
             AgentLoopGuard agentLoopGuard,
-            @Qualifier("agentLoopExecutor") ExecutorService agentLoopExecutor
+            @Qualifier("agentLoopExecutor") ExecutorService agentLoopExecutor,
+            BotUserResolver botUserResolver
     ) {
         this.agentChatClient = agentChatClient;
         this.plainChatClient = plainChatClient;
@@ -53,6 +58,7 @@ public class AgentChatService {
         this.chatMessagePersistenceService = chatMessagePersistenceService;
         this.agentLoopGuard = agentLoopGuard;
         this.agentLoopExecutor = agentLoopExecutor;
+        this.botUserResolver = botUserResolver;
     }
 
     public String chat(String userId, String message, String currentExternalMessageId) {
@@ -74,6 +80,8 @@ public class AgentChatService {
             String message,
             String currentExternalMessageId
     ) {
+        AgentExecutionContext executionContext = toolsEnabled
+                ? createExecutionContext(userId) : null;
         if (!StringUtils.hasText(message)) {
             return EMPTY_MESSAGE_REPLY;
         }
@@ -102,7 +110,8 @@ public class AgentChatService {
             );
 
             String reply = toolsEnabled
-                    ? callAgentWithBoundaries(chatClient, messages, toolContext, routePath, model)
+                    ? callAgentWithBoundaries(chatClient, messages, toolContext, routePath, model,
+                            executionContext)
                     : chatClient.prompt().messages(messages).call().content();
 
             log.info(
@@ -128,25 +137,49 @@ public class AgentChatService {
         }
     }
 
+    private AgentExecutionContext createExecutionContext(String userId) {
+        Long databaseUserId = null;
+        try {
+            databaseUserId = botUserResolver.requireDatabaseUserId(userId);
+        } catch (RuntimeException ignored) {
+            // 未认证用户仍可走 agent，但不参与缓存隔离
+        }
+        return new AgentExecutionContext(
+                java.util.UUID.randomUUID().toString(),
+                java.util.UUID.randomUUID().toString(),
+                null,
+                databaseUserId,
+                null,
+                "agent-" + java.util.UUID.randomUUID(),
+                null,
+                java.time.Instant.now());
+    }
+
     private String callAgentWithBoundaries(
             ChatClient chatClient,
             List<Message> messages,
             Map<String, Object> toolContext,
             String routePath,
-            String model
+            String model,
+            AgentExecutionContext executionContext
     ) {
         Future<AgentCallResult> future = agentLoopExecutor.submit(() -> {
-            agentLoopGuard.begin(routePath, model);
+            AgentExecutionContextHolder.set(executionContext);
             try {
-                String reply = chatClient.prompt()
-                        .messages(messages)
-                        .toolContext(toolContext)
-                        .call()
-                        .content();
-                return new AgentCallResult(reply, agentLoopGuard.end());
-            } catch (RuntimeException exception) {
-                agentLoopGuard.end();
-                throw exception;
+                agentLoopGuard.begin(routePath, model);
+                try {
+                    String reply = chatClient.prompt()
+                            .messages(messages)
+                            .toolContext(toolContext)
+                            .call()
+                            .content();
+                    return new AgentCallResult(reply, agentLoopGuard.end());
+                } catch (RuntimeException exception) {
+                    agentLoopGuard.end();
+                    throw exception;
+                }
+            } finally {
+                AgentExecutionContextHolder.clear();
             }
         });
         try {
