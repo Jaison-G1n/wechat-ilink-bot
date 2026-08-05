@@ -10,11 +10,13 @@ import com.example.ilinkbot.config.NoteReportProperties;
 import com.example.ilinkbot.db.model.analytics.MetricsSnapshotRecord;
 import com.example.ilinkbot.db.model.analytics.SocialPostRecord;
 import com.example.ilinkbot.db.repository.analytics.MetricsSnapshotRepository;
+import com.example.ilinkbot.db.repository.analytics.NoteMetricsReportRepository;
 import com.example.ilinkbot.db.repository.analytics.SocialPostRepository;
 import com.example.ilinkbot.model.blogger.MyNoteMetrics;
 import com.example.ilinkbot.model.blogger.MyNoteTrafficResult;
 import com.example.ilinkbot.model.blogger.NoteMetricsReport;
 import com.example.ilinkbot.service.user.BotUserResolver;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.OffsetDateTime;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
@@ -35,7 +37,8 @@ class NoteMetricsReportServiceTests {
         socialPostRepository = mock(SocialPostRepository.class);
         metricsSnapshotRepository = mock(MetricsSnapshotRepository.class);
         service = new NoteMetricsReportService(myNoteMetricsService, userResolver,
-                socialPostRepository, metricsSnapshotRepository, new NoteReportProperties());
+                socialPostRepository, metricsSnapshotRepository, new NoteReportProperties(),
+                mock(NoteMetricsReportRepository.class), new ObjectMapper());
 
         when(userResolver.requireDatabaseUserId("wx-user")).thenReturn(7L);
         when(myNoteMetricsService.queryMyNoteMetrics(anyString(), anyInt())).thenReturn(

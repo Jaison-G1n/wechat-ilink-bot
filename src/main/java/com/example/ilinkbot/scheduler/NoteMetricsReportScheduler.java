@@ -32,6 +32,7 @@ public class NoteMetricsReportScheduler {
                 NoteMetricsReport report = reportService.buildReport(user.ilinkUserId(), properties.getDays());
                 if (report.success() && report.noteCount() > 0 && StringUtils.hasText(report.text())) {
                     wechatInteractionService.sendText(user.ilinkUserId(), report.text());
+                    reportService.saveReport(user.ilinkUserId(), report);
                     log.info("笔记数据报告已推送 userHash={} noteCount={}",
                             mask(user.ilinkUserId()), report.noteCount());
                 }

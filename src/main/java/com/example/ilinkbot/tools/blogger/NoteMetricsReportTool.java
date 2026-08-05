@@ -1,6 +1,7 @@
 package com.example.ilinkbot.tools.blogger;
 
 import com.example.ilinkbot.model.blogger.NoteMetricsReport;
+import com.example.ilinkbot.model.blogger.SavedNoteMetricsReport;
 import com.example.ilinkbot.service.analytics.NoteMetricsReportService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -28,6 +29,18 @@ public class NoteMetricsReportTool {
         } catch (RuntimeException exception) {
             log.warn("笔记数据报告工具调用失败 exceptionType={}", exception.getClass().getSimpleName());
             return NoteMetricsReport.failure("NOTE_REPORT_TOOL_ERROR", "数据报告生成失败");
+        }
+    }
+
+    @Tool(name = "get_saved_note_metrics_report", description = "查看历史保存的小红书数据日报：传日期 YYYY-MM-DD（如 2026-08-04）查看指定那天的日报；不传则返回最近一份。只读查询，不会重新生成或刷新数据。")
+    public SavedNoteMetricsReport getSaved(
+            @ToolParam(required = false, description = "日报日期 YYYY-MM-DD；省略时返回最近一份") String date,
+            ToolContext context) {
+        try {
+            return service.findSavedReport(userId(context), date);
+        } catch (RuntimeException exception) {
+            log.warn("历史日报查询失败 exceptionType={}", exception.getClass().getSimpleName());
+            return SavedNoteMetricsReport.failure("SAVED_REPORT_TOOL_ERROR", "历史日报查询失败");
         }
     }
 

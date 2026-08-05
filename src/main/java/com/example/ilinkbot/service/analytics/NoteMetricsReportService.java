@@ -1,15 +1,20 @@
 package com.example.ilinkbot.service.analytics;
 
 import com.example.ilinkbot.config.NoteReportProperties;
+import com.example.ilinkbot.db.model.analytics.NoteMetricsReportRecord;
 import com.example.ilinkbot.db.model.analytics.MetricsSnapshotRecord;
 import com.example.ilinkbot.db.model.analytics.SocialPostRecord;
+import com.example.ilinkbot.db.repository.analytics.NoteMetricsReportRepository;
 import com.example.ilinkbot.db.repository.analytics.MetricsSnapshotRepository;
 import com.example.ilinkbot.db.repository.analytics.SocialPostRepository;
 import com.example.ilinkbot.model.blogger.MyNoteMetrics;
 import com.example.ilinkbot.model.blogger.MyNoteTrafficResult;
 import com.example.ilinkbot.model.blogger.NoteMetricsReport;
 import com.example.ilinkbot.model.blogger.NoteMetricsReport.NoteGain;
+import com.example.ilinkbot.model.blogger.SavedNoteMetricsReport;
 import com.example.ilinkbot.service.user.BotUserResolver;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
@@ -19,6 +24,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
@@ -43,6 +49,8 @@ public class NoteMetricsReportService {
     private final SocialPostRepository socialPostRepository;
     private final MetricsSnapshotRepository metricsSnapshotRepository;
     private final NoteReportProperties properties;
+    private final NoteMetricsReportRepository reportRepository;
+    private final ObjectMapper objectMapper;
 
     public NoteMetricsReport buildReport(String ilinkUserId, Integer days) {
         int periodDays = days == null || days <= 0 ? properties.getDays() : Math.min(days, 90);
@@ -115,6 +123,52 @@ public class NoteMetricsReportService {
                 mask(ilinkUserId), noteCount, periodDays);
         return NoteMetricsReport.success(periodDays, noteCount, totalLikes, totalCollects,
                 totalComments, totalShares, top, text);
+    }
+
+    /** 把一份成功的日报存档（每人每天一条，重复生成覆盖当天）。 */
+    public void saveReport(String ilinkUserId, NoteMetricsReport report) {
+        if (report == null || !report.success()) {
+            return;
+        }
+        long userId = userResolver.requireDatabaseUserId(ilinkUserId);
+        String reportDate = LocalDate.now(ZONE).toString();
+        reportRepository.upsert(new NoteMetricsReportRecord(
+                0, userId, reportDate, report.periodDays(), report.noteCount(),
+                report.totalLikes(), report.totalCollects(), report.totalComments(),
+                report.totalShares(), toJson(report.topGainers()),
+                report.text() == null ? "" : report.text(), null, null));
+        log.info("笔记数据日报已存档 userHash={} date={} noteCount={}",
+                mask(ilinkUserId), reportDate, report.noteCount());
+    }
+
+    /** 查询历史存档日报；date 为空返回最近一份。 */
+    public SavedNoteMetricsReport findSavedReport(String ilinkUserId, String date) {
+        if (!StringUtils.hasText(ilinkUserId)) {
+            return SavedNoteMetricsReport.failure("USER_CONTEXT_REQUIRED", "缺少用户上下文");
+        }
+        long userId = userResolver.requireDatabaseUserId(ilinkUserId);
+        Optional<NoteMetricsReportRecord> row = StringUtils.hasText(date)
+                ? reportRepository.findByUserAndDate(userId, date.trim())
+                : reportRepository.findLatestByUser(userId);
+        if (row.isEmpty()) {
+            return SavedNoteMetricsReport.failure("REPORT_NOT_FOUND",
+                    StringUtils.hasText(date)
+                            ? "该日期没有存档日报（格式 YYYY-MM-DD，如 2026-08-04）"
+                            : "还没有存档的日报，每天 09:00 推送时会自动存档");
+        }
+        NoteMetricsReportRecord record = row.get();
+        return SavedNoteMetricsReport.ok(record.reportDate(), record.periodDays(), record.reportText());
+    }
+
+    private String toJson(List<NoteGain> gains) {
+        if (gains == null || gains.isEmpty()) {
+            return "[]";
+        }
+        try {
+            return objectMapper.writeValueAsString(gains);
+        } catch (JsonProcessingException exception) {
+            return "[]";
+        }
     }
 
     /** snapshots 按 snapshot_time DESC；取窗口内最早一条作为对比基线，没有则用最早一条。 */
