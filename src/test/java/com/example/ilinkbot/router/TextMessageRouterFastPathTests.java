@@ -9,6 +9,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.example.ilinkbot.db.service.BotUserPersistenceService;
+import com.example.ilinkbot.context.EphemeralContextStore;
 import com.example.ilinkbot.handler.FileGenerationCommandHandler;
 import com.example.ilinkbot.handler.ImageGenerationCommandHandler;
 import com.example.ilinkbot.handler.LastReplyVoiceHandler;
@@ -49,6 +50,7 @@ class TextMessageRouterFastPathTests {
     private final FileGenerationCommandHandler fileHandler = mock(FileGenerationCommandHandler.class);
     private final VoiceSwitchHandler voiceSwitchHandler = mock(VoiceSwitchHandler.class);
     private final BotUserPersistenceService userPersistenceService = mock(BotUserPersistenceService.class);
+    private final EphemeralContextStore ephemeralContextStore = mock(EphemeralContextStore.class);
     private final RecipeChatService recipeService = mock(RecipeChatService.class);
     private final HealthPlanningRequestParser healthParser = mock(HealthPlanningRequestParser.class);
     private final HealthPlanningService healthService = mock(HealthPlanningService.class);
@@ -80,6 +82,7 @@ class TextMessageRouterFastPathTests {
                 fileHandler,
                 voiceSwitchHandler,
                 userPersistenceService,
+                ephemeralContextStore,
                 recipeService,
                 healthParser,
                 healthService,

@@ -1,13 +1,13 @@
 package com.example.ilinkbot.intent;
 
 import com.example.ilinkbot.config.AudioProperties;
+import com.example.ilinkbot.context.EphemeralContextStore;
+import com.example.ilinkbot.db.model.EphemeralContext;
 import com.github.wechat.ilink.sdk.core.model.VoiceItem;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Locale;
-import java.util.Map;
 import java.util.Optional;
-import java.util.concurrent.ConcurrentHashMap;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
@@ -16,15 +16,15 @@ import org.springframework.util.StringUtils;
 @RequiredArgsConstructor
 public class AudioIntentDetector {
 
+    private static final String CONTEXT_TYPE = "PENDING_AUDIO";
+
     private final AudioProperties properties;
+    private final EphemeralContextStore store;
 
     private final Clock clock = Clock.systemDefaultZone();
 
-    private final Map<String, PendingAudioTask> pendingTasks = new ConcurrentHashMap<>();
-
     public boolean shouldAnalyzeRawAudio(String userId, String transcript) {
-        cleanupExpired();
-        if (StringUtils.hasText(userId) && pendingTasks.containsKey(userId)) {
+        if (hasActivePending(userId)) {
             return true;
         }
         if (!StringUtils.hasText(transcript)) {
@@ -48,20 +48,23 @@ public class AudioIntentDetector {
         if (!StringUtils.hasText(userId) || !StringUtils.hasText(instruction)) {
             return false;
         }
-        pendingTasks.put(userId, new PendingAudioTask(instruction, Instant.now(clock).plus(properties.getPendingContextTtl())));
+        store.save(userId, CONTEXT_TYPE, "", instruction, null, null,
+                properties.getPendingContextTtl(), Instant.now(clock));
         return true;
     }
 
     public Optional<String> consumePendingInstruction(String userId) {
-        cleanupExpired();
         if (!StringUtils.hasText(userId)) {
             return Optional.empty();
         }
-        PendingAudioTask task = pendingTasks.remove(userId);
-        if (task == null || task.expiresAt().isBefore(Instant.now(clock))) {
+        Optional<EphemeralContext> row = store.find(userId, CONTEXT_TYPE);
+        if (row.isEmpty()) {
             return Optional.empty();
         }
-        return Optional.of(task.instruction());
+        String instruction = row.get().payloadJson();
+        boolean live = row.get().expiresAt().isAfter(Instant.now(clock));
+        store.delete(userId, CONTEXT_TYPE);
+        return live && StringUtils.hasText(instruction) ? Optional.of(instruction) : Optional.empty();
     }
 
     public String format(VoiceItem voiceItem) {
@@ -87,11 +90,18 @@ public class AudioIntentDetector {
         return false;
     }
 
-    private void cleanupExpired() {
-        Instant now = Instant.now(clock);
-        pendingTasks.entrySet().removeIf(entry -> entry.getValue().expiresAt().isBefore(now));
-    }
-
-    private record PendingAudioTask(String instruction, Instant expiresAt) {
+    private boolean hasActivePending(String userId) {
+        if (!StringUtils.hasText(userId)) {
+            return false;
+        }
+        Optional<EphemeralContext> row = store.find(userId, CONTEXT_TYPE);
+        if (row.isEmpty()) {
+            return false;
+        }
+        if (!row.get().expiresAt().isAfter(Instant.now(clock))) {
+            store.delete(userId, CONTEXT_TYPE);
+            return false;
+        }
+        return true;
     }
 }

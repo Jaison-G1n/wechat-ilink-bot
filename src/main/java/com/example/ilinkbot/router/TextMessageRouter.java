@@ -18,6 +18,8 @@ import com.example.ilinkbot.intent.VoiceReplyRequestType;
 import com.example.ilinkbot.model.voice.VoiceReplyRequestContext;
 import com.example.ilinkbot.model.image.generation.ImageGenerationResult;
 import com.example.ilinkbot.model.health.HealthPlanningRequest;
+import com.example.ilinkbot.db.model.EphemeralContext;
+import com.example.ilinkbot.context.EphemeralContextStore;
 import com.example.ilinkbot.service.chat.AgentChatService;
 import com.example.ilinkbot.service.conversation.FollowUpConversationService;
 import com.example.ilinkbot.service.recipe.RecipeChatService;
@@ -31,9 +33,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.Clock;
 import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ConcurrentMap;
-import java.util.concurrent.atomic.AtomicBoolean;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -50,6 +49,8 @@ public class TextMessageRouter {
     private static final String VOICE_PENDING_CANCELLED_REPLY = "已取消这次语音回答。";
     private static final Duration VOICE_QUESTION_TTL = Duration.ofMinutes(2);
     private static final Set<String> VOICE_PENDING_CANCEL_WORDS = Set.of("取消", "算了", "不用了", "不需要");
+    private static final String CONTEXT_TYPE_HEALTH = "HEALTH_PLANNING";
+    private static final String CONTEXT_TYPE_VOICE_QUESTION = "VOICE_QUESTION";
 
     private final ImageGenerationCommandHandler imageGenerationCommandHandler;
     private final AgentChatService agentChatService;
@@ -68,8 +69,7 @@ public class TextMessageRouter {
     private final HealthPlanningResponseFormatter healthPlanningResponseFormatter;
     private final FastTextRouteClassifier fastTextRouteClassifier;
     private final ObjectProvider<SkillMessagePipeline> skillPipelineProvider;
-    private final ConcurrentMap<String, Instant> pendingVoiceQuestions = new ConcurrentHashMap<>();
-    private final ConcurrentMap<String, HealthPlanningContext> healthPlanningContexts = new ConcurrentHashMap<>();
+    private final EphemeralContextStore ephemeralContextStore;
 
     @Value("${follow-up.context-ttl:10m}")
     private Duration healthContextTtl = Duration.ofMinutes(10);
@@ -88,6 +88,7 @@ public class TextMessageRouter {
             FileGenerationCommandHandler fileGenerationCommandHandler,
             VoiceSwitchHandler voiceSwitchHandler,
             BotUserPersistenceService botUserPersistenceService,
+            EphemeralContextStore ephemeralContextStore,
             RecipeChatService recipeChatService,
             HealthPlanningRequestParser healthPlanningRequestParser,
             HealthPlanningService healthPlanningService,
@@ -106,6 +107,7 @@ public class TextMessageRouter {
         this.fileGenerationCommandHandler = fileGenerationCommandHandler;
         this.voiceSwitchHandler = voiceSwitchHandler;
         this.botUserPersistenceService = botUserPersistenceService;
+        this.ephemeralContextStore = ephemeralContextStore;
         this.recipeChatService = recipeChatService;
         this.healthPlanningRequestParser = healthPlanningRequestParser;
         this.healthPlanningService = healthPlanningService;
@@ -172,7 +174,8 @@ public class TextMessageRouter {
             if (voiceReplyIntent.type() == VoiceReplyRequestType.ANSWER_CURRENT
                     && !StringUtils.hasText(voiceReplyIntent.cleanedText())
                     && VoiceReplyService.EMPTY_QUESTION_REPLY.equals(reply)) {
-                pendingVoiceQuestions.put(userId, Instant.now().plus(VOICE_QUESTION_TTL));
+                ephemeralContextStore.save(userId, CONTEXT_TYPE_VOICE_QUESTION, "",
+                        "1", null, null, VOICE_QUESTION_TTL, Instant.now(clock));
             }
             return TextRouteResult.handled(reply);
         }
@@ -259,13 +262,13 @@ public class TextMessageRouter {
     }
 
     private boolean consumePendingVoiceQuestion(String userId) {
-        AtomicBoolean consumed = new AtomicBoolean(false);
-        Instant now = Instant.now();
-        pendingVoiceQuestions.computeIfPresent(userId, (ignored, expiresAt) -> {
-            if (expiresAt.isAfter(now)) consumed.set(true);
-            return null;
-        });
-        return consumed.get();
+        Optional<EphemeralContext> row = ephemeralContextStore.find(userId, CONTEXT_TYPE_VOICE_QUESTION);
+        if (row.isEmpty()) {
+            return false;
+        }
+        boolean live = row.get().expiresAt().isAfter(Instant.now(clock));
+        ephemeralContextStore.delete(userId, CONTEXT_TYPE_VOICE_QUESTION);
+        return live;
     }
 
     private boolean isExplicitDinnerPlanning(String text) {
@@ -322,13 +325,16 @@ public class TextMessageRouter {
     }
 
     private HealthPlanningContext activeHealthContext(String userId) {
-        HealthPlanningContext context = healthPlanningContexts.get(userId);
-        if (context == null) return null;
-        if (!context.expiresAt().isAfter(Instant.now(clock))) {
-            healthPlanningContexts.remove(userId, context);
+        Optional<EphemeralContext> row = ephemeralContextStore.find(userId, CONTEXT_TYPE_HEALTH);
+        if (row.isEmpty()) {
             return null;
         }
-        return context;
+        if (!row.get().expiresAt().isAfter(Instant.now(clock))) {
+            ephemeralContextStore.delete(userId, CONTEXT_TYPE_HEALTH);
+            return null;
+        }
+        StoredHealthContext stored = ephemeralContextStore.readPayload(row.get(), StoredHealthContext.class);
+        return new HealthPlanningContext(stored.request(), stored.complete(), row.get().expiresAt());
     }
 
     private boolean containsAny(String text, String... values) {
@@ -439,8 +445,9 @@ public class TextMessageRouter {
         HealthPlanningContext previous = activeHealthContext(userId);
         var parsed = healthPlanningRequestParser.parse(text, previous == null ? null : previous.request());
         if (parsed.request() != null) {
-            healthPlanningContexts.put(userId, new HealthPlanningContext(
-                    parsed.request(), parsed.complete(), Instant.now(clock).plus(healthContextTtl)));
+            ephemeralContextStore.save(userId, CONTEXT_TYPE_HEALTH, "",
+                    new StoredHealthContext(parsed.request(), parsed.complete()), null, null,
+                    healthContextTtl, Instant.now(clock));
         }
         if (!parsed.success() || !parsed.complete()) {
             return TextRouteResult.handled(healthPlanningResponseFormatter.missing(parsed));
@@ -467,6 +474,9 @@ public class TextMessageRouter {
             boolean complete,
             Instant expiresAt
     ) {}
+
+    private record StoredHealthContext(HealthPlanningRequest request, boolean complete) {
+    }
 
     void configureHealthContextForTest(Duration ttl, Clock testClock) {
         this.healthContextTtl = ttl;
