@@ -26,6 +26,9 @@ import java.util.Optional;
 import java.util.Set;
 import java.time.Instant;
 import java.time.Duration;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
@@ -39,6 +42,7 @@ import org.springframework.util.StringUtils;
 @ConditionalOnProperty(prefix = "skill-runtime", name = "enabled", havingValue = "true", matchIfMissing = true)
 public class SkillMessagePipeline {
 
+    private static final Logger log = LoggerFactory.getLogger(SkillMessagePipeline.class);
     private static final Set<String> CAPABILITY_SIGNALS = Set.of(
             "安排", "计划", "帮我", "预算", "目标", "训练", "健身", "跑步", "记录", "查看", "查询",
             "吃什么", "晚餐", "菜谱", "菜单", "冰箱", "库存", "档案", "体重", "身高", "热量", "采购",
@@ -406,6 +410,22 @@ public class SkillMessagePipeline {
         return Optional.of(TextRouteResult.handled(reply.get() + suffix));
     }
 
+    private String replyText(SkillResult<?> result) {
+        if (result == null) {
+            return "操作没有完成，请稍后重试。";
+        }
+        if (StringUtils.hasText(result.userMessage())) {
+            return result.userMessage();
+        }
+        if (result.status() == SkillStatus.FAILED) {
+            log.warn("技能失败且无用户文案 traceId={} skill={} action={} code={} detail={}",
+                    result.traceId(), result.skillCode(), result.actionCode(),
+                    result.errorCode(), result.errorMessage());
+            return "操作没有完成，请稍后重试。";
+        }
+        return "处理完成。";
+    }
+
     private TextRouteResult handleControl(
             RequestContext request,
             ConversationRuntimeContext runtime,
@@ -426,7 +446,7 @@ public class SkillMessagePipeline {
                 }
                 SkillResult<?> result = skillExecutionService.confirmAndExecute(request, runtime, active.get());
                 runtimeContextStore.save(runtime.withPendingConfirmationId(null));
-                return TextRouteResult.handled(result.userMessage() == null ? "处理完成。" : result.userMessage());
+                return TextRouteResult.handled(replyText(result));
             }
             case CANCEL -> {
                 if (active.isEmpty()) {
@@ -513,8 +533,7 @@ public class SkillMessagePipeline {
         runtimeContextStore.save(next);
         conversationSummaryService.update(next, session.skillCode(), result.userMessage(),
                 List.of(), List.of(), result.missingFields().stream().map(field -> field.field()).toList());
-        String reply = result.userMessage();
-        return TextRouteResult.handled(StringUtils.hasText(reply) ? reply : "处理完成。");
+        return TextRouteResult.handled(replyText(result));
     }
 
     private Optional<TextRouteResult> trackUnrelatedTurn(

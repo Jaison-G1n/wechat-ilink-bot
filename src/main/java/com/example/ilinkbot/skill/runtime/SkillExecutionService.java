@@ -153,12 +153,16 @@ public class SkillExecutionService {
             return result;
         } catch (IllegalArgumentException exception) {
             SkillResult<?> failure = SkillResult.failure(decision.skillCode(), entry.skill().version(),
-                    decision.actionCode(), "INVALID_PARAMETERS", exception.getMessage(), context.traceId());
+                    decision.actionCode(),
+                    "操作没有完成，请稍后重试。",
+                    "INVALID_PARAMETERS", exception.getMessage(), context.traceId());
             audit(context, runtime, decision, session, failure, now, false, null);
             return failure;
         } catch (RuntimeException exception) {
             SkillResult<?> failure = SkillResult.failure(decision.skillCode(), entry.skill().version(),
-                    decision.actionCode(), "SKILL_EXECUTION_FAILED", exception.getMessage(), context.traceId());
+                    decision.actionCode(),
+                    "操作没有完成，请稍后重试。",
+                    "SKILL_EXECUTION_FAILED", exception.getMessage(), context.traceId());
             audit(context, runtime, decision, session, failure, now, false, null);
             return failure;
         }
@@ -247,13 +251,16 @@ public class SkillExecutionService {
         } catch (IllegalArgumentException exception) {
             idempotencyRuntime.delete(idempotencyKey);
             SkillResult<?> failure = SkillResult.failure(record.skillCode(), entry.skill().version(),
-                    record.actionCode(), "INVALID_PARAMETERS", exception.getMessage(), context.traceId());
-            audit(context, runtime, null, session, failure, now, false, "CONFIRMED_FAILED");
+                    record.actionCode(),
+                    "操作没有完成，请稍后重试。",
+                    "INVALID_PARAMETERS", exception.getMessage(), context.traceId());
             return failure;
         } catch (RuntimeException exception) {
             idempotencyRuntime.delete(idempotencyKey);
             SkillResult<?> failure = SkillResult.failure(record.skillCode(), entry.skill().version(),
-                    record.actionCode(), "CONFIRMED_EXECUTION_FAILED", exception.getMessage(), context.traceId());
+                    record.actionCode(),
+                    "操作没有完成，请稍后重试。",
+                    "CONFIRMED_EXECUTION_FAILED", exception.getMessage(), context.traceId());
             audit(context, runtime, null, session, failure, now, false, "CONFIRMED_FAILED");
             return failure;
         }
