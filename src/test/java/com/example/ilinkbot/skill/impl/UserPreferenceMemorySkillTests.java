@@ -110,7 +110,6 @@ class UserPreferenceMemorySkillTests {
     private SkillSession session(String action) {
         Instant now = clock.now();
         return new SkillSession("s1", 1L, "conv1", "USER_PREFERENCE_MEMORY", 1, action,
-                SkillSessionState.ACTIVE, Map.of(), List.of(), List.of(), null, "topic", Map.of(),
-                null, null, 1, now.plusSeconds(3600), now, now, 0);
+                SkillSessionState.ACTIVE, Map.of(), List.of(), List.of(), null, "topic", Map.of(), List.of(), null, null, 1, now.plusSeconds(3600), now, now, 0);
     }
 }

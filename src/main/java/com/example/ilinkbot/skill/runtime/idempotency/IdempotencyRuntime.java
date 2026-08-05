@@ -1,6 +1,7 @@
 package com.example.ilinkbot.skill.runtime.idempotency;
 
 import com.example.ilinkbot.context.ClockProvider;
+import com.example.ilinkbot.config.SkillRuntimeProperties;
 import com.example.ilinkbot.db.model.skill.SkillIdempotencyRecord;
 import com.example.ilinkbot.db.repository.skill.SkillIdempotencyRepository;
 import com.fasterxml.jackson.core.type.TypeReference;
@@ -23,6 +24,7 @@ public class IdempotencyRuntime {
     private final SkillIdempotencyRepository repository;
     private final ClockProvider clockProvider;
     private final ObjectMapper objectMapper;
+    private final SkillRuntimeProperties properties;
 
     public String key(long userId, String skillCode, String actionCode, Map<String, Object> parameters) {
         String canonical = canonicalJson(parameters);
@@ -39,9 +41,14 @@ public class IdempotencyRuntime {
     public boolean claim(long userId, String skillCode, String actionCode, String key,
             Map<String, Object> parameters) {
         String fingerprint = canonicalJson(parameters);
-        return repository.insertIfAbsent(new SkillIdempotencyRecord(
+        if (repository.insertIfAbsent(new SkillIdempotencyRecord(
                 key, userId, skillCode, actionCode, fingerprint, "IN_PROGRESS", "",
-                clockProvider.now(), null));
+                clockProvider.now(), null))) {
+            return true;
+        }
+        // 已存在记录：若为超时未完成的残留（如进程中断），允许接管重试
+        return repository.reclaimStaleIfNeeded(key,
+                clockProvider.now().minus(properties.getIdempotencyReclaimTtl()), clockProvider.now());
     }
 
     public void complete(String key, String resultReference) {

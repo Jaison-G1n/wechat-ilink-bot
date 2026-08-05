@@ -68,7 +68,7 @@ class ConcurrencyTests {
         ClockProvider clock = SkillRuntimeTestSupport.clock();
         IdempotencyRuntime runtime = new IdempotencyRuntime(
                 new SkillIdempotencyRepository(SkillRuntimeTestSupport.jdbc(dataSource)), clock,
-                SkillRuntimeTestSupport.mapper());
+                SkillRuntimeTestSupport.mapper(), SkillRuntimeTestSupport.properties());
         String key = runtime.key(1L, "SKILL", "WRITE_ACTION", Map.of("a", 1));
 
         AtomicInteger claimed = new AtomicInteger();

@@ -29,4 +29,7 @@ public class SkillRuntimeProperties {
     private int maxKnowledgeCharacters = 4000;
 
     private int maxDraftSourceCharacters = 6000;
+
+    /** 幂等记录残留回收阈值：IN_PROGRESS 超过该时长后允许重试接管。 */
+    private Duration idempotencyReclaimTtl = Duration.ofMinutes(10);
 }

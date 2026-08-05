@@ -56,6 +56,18 @@ public class SkillIdempotencyRepository {
                 """, new MapSqlParameterSource("idempotencyKey", idempotencyKey));
     }
 
+    /** 超时接管：仅当记录仍为 IN_PROGRESS 且超过 cutoff 时更新，保证并发下只有一个接管者。 */
+    public boolean reclaimStaleIfNeeded(String idempotencyKey, Instant cutoff, Instant now) {
+        int updated = jdbcTemplate.update("""
+                UPDATE skill_idempotency_record
+                SET created_at = :now, result_reference = ''
+                WHERE idempotency_key = :idempotencyKey AND status = 'IN_PROGRESS' AND created_at <= :cutoff
+                """, new MapSqlParameterSource("idempotencyKey", idempotencyKey)
+                .addValue("cutoff", cutoff.toString())
+                .addValue("now", now.toString()));
+        return updated == 1;
+    }
+
     private MapSqlParameterSource params(SkillIdempotencyRecord record) {
         return new MapSqlParameterSource()
                 .addValue("idempotencyKey", record.idempotencyKey())

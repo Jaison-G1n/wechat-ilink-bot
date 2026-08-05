@@ -31,6 +31,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.TreeMap;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -69,6 +70,7 @@ public class SkillExecutionService {
                 null,
                 decision.skillCode(),
                 Map.of(),
+                List.of(),
                 null,
                 null,
                 1,
@@ -92,6 +94,13 @@ public class SkillExecutionService {
         Instant now = clockProvider.now();
         try {
             Object parameters = entry.codec().fromParameters(merged);
+            String fingerprint = fingerprint(merged);
+            SkillResult<?> cached = cachedResult(session, decision.actionCode(), fingerprint,
+                    entry.skill().version(), context.traceId());
+            if (cached != null) {
+                audit(context, runtime, decision, session, cached, now, false, "STEP_OUTPUT_CACHE");
+                return cached;
+            }
             @SuppressWarnings({"rawtypes", "unchecked"})
             SkillResult<?> result = raw(entry).handle(context, session, parameters);
             if (result.status() == SkillStatus.NEEDS_INPUT) {
@@ -127,9 +136,18 @@ public class SkillExecutionService {
                 audit(context, runtime, decision, session, withConfirmation, now, true, null);
                 return withConfirmation;
             }
-            SkillSession updated = result.status() == SkillStatus.SUCCEEDED
-                    ? session.withExecuted(null, now)
-                    : session.withParameters(merged, result.missingFields(), result.userMessage(), now);
+            SkillSession updated;
+            if (result.status() == SkillStatus.SUCCEEDED) {
+                Map<String, Object> stepOutput = new LinkedHashMap<>();
+                stepOutput.put("actionCode", decision.actionCode());
+                stepOutput.put("fingerprint", fingerprint);
+                stepOutput.put("summary", result.userMessage());
+                stepOutput.put("data", result.structuredData());
+                stepOutput.put("at", now.toString());
+                updated = session.withStepOutput(stepOutput, now).withExecuted(null, now);
+            } else {
+                updated = session.withParameters(merged, result.missingFields(), result.userMessage(), now);
+            }
             sessionStore.update(updated);
             audit(context, runtime, decision, session, result, now, false, null);
             return result;
@@ -281,6 +299,28 @@ public class SkillExecutionService {
             merged.putAll(decisionParams);
         }
         return merged;
+    }
+
+    /** GENERATE/READ 类动作的结果缓存：同 action + 参数指纹命中时直接复用，不重复调用模型。 */
+    private SkillResult<?> cachedResult(SkillSession session, String actionCode, String fingerprint,
+            int skillVersion, String traceId) {
+        for (Map<String, Object> output : session.stepOutputs()) {
+            if (actionCode.equals(output.get("actionCode")) && fingerprint.equals(output.get("fingerprint"))
+                    && output.get("data") != null) {
+                return SkillResult.success(session.skillCode(), skillVersion, actionCode, output.get("data"),
+                        "已复用上次生成结果（未重新调用模型）。如需重新生成，请明确要求。", traceId);
+            }
+        }
+        return null;
+    }
+
+    private String fingerprint(Map<String, Object> parameters) {
+        try {
+            String canonical = objectMapper.writeValueAsString(new TreeMap<>(parameters == null ? Map.of() : parameters));
+            return sha256Hex(canonical);
+        } catch (Exception exception) {
+            return String.valueOf(parameters);
+        }
     }
 
     private SkillResult<?> rejected(String errorCode, String errorMessage, String traceId) {

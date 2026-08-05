@@ -32,12 +32,12 @@ public class SkillSessionRepository {
                 INSERT INTO skill_session
                     (session_id, user_id, conversation_id, skill_code, skill_version, action_code,
                      current_state, collected_parameters, missing_fields, expected_input_schema,
-                     last_question, topic_summary, preview_data, confirmation_id, idempotency_key,
+                     last_question, topic_summary, preview_data, step_outputs, confirmation_id, idempotency_key,
                      data_version, expires_at, created_at, updated_at, version)
                 VALUES
                     (:sessionId, :userId, :conversationId, :skillCode, :skillVersion, :actionCode,
                      :currentState, :collectedParameters, :missingFields, :expectedInputSchema,
-                     :lastQuestion, :topicSummary, :previewData, :confirmationId, :idempotencyKey,
+                     :lastQuestion, :topicSummary, :previewData, :stepOutputs, :confirmationId, :idempotencyKey,
                      :dataVersion, :expiresAt, :createdAt, :updatedAt, :version)
                 """, params);
     }
@@ -89,6 +89,7 @@ public class SkillSessionRepository {
                     last_question = :lastQuestion,
                     topic_summary = :topicSummary,
                     preview_data = :previewData,
+                    step_outputs = :stepOutputs,
                     confirmation_id = :confirmationId,
                     idempotency_key = :idempotencyKey,
                     data_version = :dataVersion,
@@ -115,6 +116,7 @@ public class SkillSessionRepository {
                 .addValue("lastQuestion", session.lastQuestion() == null ? "" : session.lastQuestion())
                 .addValue("topicSummary", session.topicSummary() == null ? "" : session.topicSummary())
                 .addValue("previewData", toJson(session.previewData()))
+                .addValue("stepOutputs", toJson(session.stepOutputs()))
                 .addValue("confirmationId", session.confirmationId())
                 .addValue("idempotencyKey", session.idempotencyKey())
                 .addValue("dataVersion", session.dataVersion())
@@ -139,6 +141,7 @@ public class SkillSessionRepository {
                 rs.getString("last_question"),
                 rs.getString("topic_summary"),
                 fromJson(rs.getString("preview_data"), MAP_TYPE),
+                fromJsonMapList(rs.getString("step_outputs")),
                 rs.getString("confirmation_id"),
                 rs.getString("idempotency_key"),
                 rs.getInt("data_version"),
@@ -174,6 +177,18 @@ public class SkillSessionRepository {
         }
         try {
             return objectMapper.readValue(value, objectMapper.getTypeFactory().constructCollectionType(List.class, type));
+        } catch (Exception exception) {
+            return List.of();
+        }
+    }
+
+    private List<Map<String, Object>> fromJsonMapList(String value) {
+        if (!StringUtils.hasText(value)) {
+            return List.of();
+        }
+        try {
+            return objectMapper.readValue(value,
+                    objectMapper.getTypeFactory().constructCollectionType(List.class, Map.class));
         } catch (Exception exception) {
             return List.of();
         }

@@ -148,7 +148,7 @@ class SkillPipelineIntegrationTests {
         RuntimeContextStore runtimeStore = new RuntimeContextStore(runtimeRepository, clock);
         ConfirmationRuntime confirmationRuntime = new ConfirmationRuntime(confirmationRepository, clock);
         IdempotencyRuntime idempotencyRuntime = new IdempotencyRuntime(idempotencyRepository, clock,
-                SkillRuntimeTestSupport.mapper());
+                SkillRuntimeTestSupport.mapper(), properties);
         AuditRuntime auditRuntime = new AuditRuntime(auditRepository);
         ConversationSummaryService summaryService = new ConversationSummaryService(summaryRepository, clock);
 

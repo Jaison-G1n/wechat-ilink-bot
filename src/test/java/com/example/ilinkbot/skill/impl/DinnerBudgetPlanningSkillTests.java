@@ -162,6 +162,6 @@ class DinnerBudgetPlanningSkillTests {
         Instant now = clock.now();
         return new SkillSession("s1", 1L, "conv1", "DINNER_BUDGET_PLANNING", 1, action,
                 SkillSessionState.ACTIVE, Map.of("userText", "帮我安排两人晚餐"), List.of(), List.of(),
-                null, "topic", Map.of(), null, null, 1, now.plusSeconds(3600), now, now, 0);
+                null, "topic", Map.of(), List.of(), null, null, 1, now.plusSeconds(3600), now, now, 0);
     }
 }

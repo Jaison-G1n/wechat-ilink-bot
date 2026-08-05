@@ -77,7 +77,7 @@ class SkillSessionStoreTests {
             Map<String, Object> parameters) {
         Instant now = clock.now();
         return new SkillSession(id, userId, conversationId, "TEST_SKILL", 1, "DO_READ", state,
-                parameters, List.of(), List.of(), null, "topic", Map.of(), null, null, 1,
+                parameters, List.of(), List.of(), null, "topic", Map.of(), List.of(), null, null, 1,
                 now.plus(1, ChronoUnit.HOURS), now, now, 0);
     }
 }

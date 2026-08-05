@@ -26,7 +26,7 @@ class IdempotencyRuntimeTests {
         ClockProvider clock = SkillRuntimeTestSupport.clock();
         runtime = new IdempotencyRuntime(
                 new SkillIdempotencyRepository(SkillRuntimeTestSupport.jdbc(dataSource)), clock,
-                SkillRuntimeTestSupport.mapper());
+                SkillRuntimeTestSupport.mapper(), SkillRuntimeTestSupport.properties());
     }
 
     @Test

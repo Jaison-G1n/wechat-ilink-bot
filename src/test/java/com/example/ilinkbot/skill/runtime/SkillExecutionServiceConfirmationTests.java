@@ -63,7 +63,7 @@ class SkillExecutionServiceConfirmationTests {
                 new SkillConfirmationRepository(SkillRuntimeTestSupport.jdbc(dataSource)), clock);
         IdempotencyRuntime idempotencyRuntime = new IdempotencyRuntime(
                 new SkillIdempotencyRepository(SkillRuntimeTestSupport.jdbc(dataSource)), clock,
-                SkillRuntimeTestSupport.mapper());
+                SkillRuntimeTestSupport.mapper(), properties);
         AuditRuntime auditRuntime = new AuditRuntime(
                 new SkillExecutionAuditRepository(SkillRuntimeTestSupport.jdbc(dataSource)));
         service = new SkillExecutionService(registry, sessionStore, confirmationRuntime, idempotencyRuntime,
