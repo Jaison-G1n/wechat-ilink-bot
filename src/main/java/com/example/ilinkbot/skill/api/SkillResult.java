@@ -45,7 +45,7 @@ public record SkillResult<R>(
             String skillCode, int skillVersion, String actionCode, String errorCode, String errorMessage,
             String traceId) {
         return new SkillResult<>(skillCode, skillVersion, actionCode, SkillStatus.FAILED, null,
-                List.of(), null, null, List.of(), null, errorCode, errorMessage, traceId);
+                List.of(), null, null, List.of(), errorMessage, errorCode, errorMessage, traceId);
     }
 
     public static <R> SkillResult<R> cancelled(

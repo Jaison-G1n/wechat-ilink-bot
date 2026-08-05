@@ -52,6 +52,13 @@ class RuleBasedSkillRouterTests {
     }
 
     @Test
+    void weeklyPublishParsesFullWidthColonPublishTime() {
+        RouteDecision decision = router.classify("请生成一周健康菜单，预算100元，每天20：00定时发布到小红书");
+        assertThat(decision.skillCode()).isEqualTo("WEEKLY_PUBLISH");
+        assertThat(decision.extractedParameters().get("publishTime")).isEqualTo("20:00");
+    }
+
+    @Test
     void singleNoteEditRoutesToXiaohongshuPublishSkill() {
         RouteDecision title = router.classify("把标题改成减脂早餐");
         assertThat(title.skillCode()).isEqualTo("XIAOHONGSHU_PUBLISH");

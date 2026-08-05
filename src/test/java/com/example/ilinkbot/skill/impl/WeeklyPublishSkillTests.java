@@ -98,6 +98,26 @@ class WeeklyPublishSkillTests {
         assertThat(status.userMessage()).contains("AWAITING_CONFIRMATION");
     }
 
+    @Test
+    void fromParametersParsesFullWidthColonPublishTime() {
+        WeeklyPublishSkill.WeeklyParameters parsed = skill.fromParameters(Map.of(
+                "userText", "请生成从2026-08-10开始的一周健康菜单，1个人，预算700元，每天20：00定时发布到小红书"));
+        assertThat(parsed.publishTime()).isEqualTo("20:00");
+    }
+
+    @Test
+    void confirmFailureCarriesUserVisibleMessage() {
+        when(publishingService.confirm(eq("u1"), eq(5L), eq(true), eq(null)))
+                .thenReturn(WeeklyWorkflowResult.failure("CONFIRM", "PUBLISH_TIME_REQUIRED",
+                        "请提供每天发布时间，例如 20:00", List.of("publishTime")));
+        SkillResult<?> result = skill.executeConfirmed(context, session("PREPARE_WEEKLY_PLAN"),
+                new WeeklyPublishSkill.WeeklyParameters(3, new BigDecimal("700"), "不吃辣",
+                        "2026-08-03", null, false, 5L, null));
+        assertThat(result.status()).isEqualTo(SkillStatus.FAILED);
+        assertThat(result.errorCode()).isEqualTo("PUBLISH_TIME_REQUIRED");
+        assertThat(result.userMessage()).isEqualTo("请提供每天发布时间，例如 20:00");
+    }
+
     private WeeklyWorkflowResult previewResult() {
         return new WeeklyWorkflowResult(true, "PREPARE", "AWAITING_CONFIRMATION", 7L, 5L,
                 "2026-08-03", BigDecimal.valueOf(1500), BigDecimal.valueOf(600),

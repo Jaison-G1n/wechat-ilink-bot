@@ -25,7 +25,7 @@ public class WeeklyHealthPublishingTool {
     private static final Pattern PEOPLE_PATTERN = Pattern.compile("(?<!\\d)(\\d+)\\s*(?:个)?人");
     private static final Pattern BUDGET_PATTERN = Pattern.compile("预算\\s*(\\d+(?:\\.\\d+)?)\\s*(?:元|块)?");
     private static final Pattern DATE_PATTERN = Pattern.compile("(20\\d{2})[-年/](\\d{1,2})[-月/](\\d{1,2})(?:日)?");
-    private static final Pattern TIME_PATTERN = Pattern.compile("(?:每天|每日|晚上|晚间)?\\s*([01]?\\d|2[0-3]):([0-5]\\d)");
+    private static final Pattern TIME_PATTERN = Pattern.compile("(?:每天|每日|晚上|晚间)?\\s*([01]?\\d|2[0-3])[:：]([0-5]\\d)");
 
     public static final String PREPARE_NAME = "prepare_weekly_health_plan";
     public static final String ADJUST_NAME = "adjust_weekly_health_plan";

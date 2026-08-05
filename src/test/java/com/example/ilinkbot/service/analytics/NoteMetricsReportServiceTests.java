@@ -61,10 +61,10 @@ class NoteMetricsReportServiceTests {
         SocialPostRecord post2 = post(2L, "https://www.xiaohongshu.com/explore/note-2?xsec_token=t");
         when(socialPostRepository.findByUserId(7L)).thenReturn(List.of(post1, post2));
         when(metricsSnapshotRepository.findByPostId(1L)).thenReturn(List.of(
-                snapshot(1L, 200, 50, 20, 5, "2026-08-03T08:00:00Z"),
-                snapshot(1L, 120, 30, 10, 2, "2026-07-29T08:00:00Z")));
+                snapshot(1L, 200, 50, 20, 5, OffsetDateTime.now().minusDays(1).toString()),
+                snapshot(1L, 120, 30, 10, 2, OffsetDateTime.now().minusDays(6).toString())));
         when(metricsSnapshotRepository.findByPostId(2L)).thenReturn(List.of(
-                snapshot(2L, 80, 10, 2, 1, "2026-08-02T08:00:00Z")));
+                snapshot(2L, 80, 10, 2, 1, OffsetDateTime.now().minusDays(2).toString())));
 
         NoteMetricsReport report = service.buildReport("wx-user", 7);
 
@@ -97,7 +97,7 @@ class NoteMetricsReportServiceTests {
         SocialPostRecord post1 = post(1L, "https://www.xiaohongshu.com/explore/note-1?xsec_token=t");
         when(socialPostRepository.findByUserId(7L)).thenReturn(List.of(post1));
         when(metricsSnapshotRepository.findByPostId(1L)).thenReturn(List.of(
-                snapshot(1L, 200, 50, 20, 5, "2026-08-03T08:00:00Z")));
+                snapshot(1L, 200, 50, 20, 5, OffsetDateTime.now().minusDays(1).toString())));
 
         NoteMetricsReport report = service.buildReport("wx-user", 7);
 

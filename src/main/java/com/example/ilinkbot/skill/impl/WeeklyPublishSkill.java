@@ -41,7 +41,7 @@ public class WeeklyPublishSkill implements
     private static final Pattern PEOPLE = Pattern.compile("(\\d+|[一二两三四五六七八九十]+)\\s*(?:个)?人");
     private static final Pattern BUDGET = Pattern.compile("预算\\s*(\\d+(?:\\.\\d+)?)\\s*(?:元|块)?");
     private static final Pattern WEEK_START = Pattern.compile("(\\d{4}-\\d{2}-\\d{2})");
-    private static final Pattern PUBLISH_TIME = Pattern.compile("(\\d{1,2}:\\d{2})");
+    private static final Pattern PUBLISH_TIME = Pattern.compile("(\\d{1,2}[:：]\\d{2})");
     private static final Pattern AVOID = Pattern.compile("不吃([^，。；\\s、]+)");
 
     private final WeeklyHealthPublishingService publishingService;
@@ -132,7 +132,7 @@ public class WeeklyPublishSkill implements
         if (publishTime == null) {
             Matcher matcher = PUBLISH_TIME.matcher(text);
             if (matcher.find()) {
-                publishTime = matcher.group(1);
+                publishTime = matcher.group(1).replace('：', ':');
             }
         }
         String dietary = string(source.get("dietaryRestrictions"));
