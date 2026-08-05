@@ -18,6 +18,7 @@ import com.example.ilinkbot.db.repository.content.WeeklyPublishTaskRepository;
 import com.example.ilinkbot.model.pantry.PantryResult;
 import com.example.ilinkbot.model.weekly.WeeklyDayPlan;
 import com.example.ilinkbot.model.weekly.WeeklyMenuGenerationResult;
+import com.example.ilinkbot.service.content.DailyContentService;
 import com.example.ilinkbot.service.pantry.PantryService;
 import com.example.ilinkbot.service.user.BotUserResolver;
 import java.math.BigDecimal;
@@ -155,5 +156,127 @@ class WeeklyHealthPublishingAdjustmentTests {
         List<String> keys = keyCaptor.getAllValues();
         assertThat(keys).hasSize(2);
         assertThat(keys.get(0)).isNotEqualTo(keys.get(1));
+    }
+
+    /** 待确认任务取消后标记为 CANCELLED。 */
+    @Test
+    void cancelMarksAwaitingTaskCancelled() {
+        BotUserResolver userResolver = mock(BotUserResolver.class);
+        WeeklyPublishTaskRepository taskRepository = mock(WeeklyPublishTaskRepository.class);
+        WeeklyHealthPublishingService service = new WeeklyHealthPublishingService(
+                userResolver, mock(PantryService.class),
+                mock(WeeklyPlanRepository.class), taskRepository,
+                null, null, null, null, mock(WeeklyMenuGenerationService.class),
+                mock(ExecutorService.class));
+        when(userResolver.requireDatabaseUserId("wx-user")).thenReturn(7L);
+        WeeklyPublishTaskRecord pending = new WeeklyPublishTaskRecord(
+                2L, 7L, 8L, "AWAITING_CONFIRMATION", "20:00", "Asia/Shanghai",
+                "key", "", null, null);
+        when(taskRepository.findByPlanIdAndUserId(8L, 7L)).thenReturn(Optional.of(pending));
+
+        var result = service.cancel("wx-user", 8L);
+
+        assertThat(result.success()).isTrue();
+        assertThat(result.status()).isEqualTo("CANCELLED");
+        assertThat(result.errorMessage()).contains("已取消");
+        verify(taskRepository).updateStatus(2L, "CANCELLED", "用户取消周计划发布");
+    }
+
+    /** 后台运行中任务取消后标记为 CANCELLED。 */
+    @Test
+    void cancelMarksPreparingTaskCancelled() {
+        BotUserResolver userResolver = mock(BotUserResolver.class);
+        WeeklyPublishTaskRepository taskRepository = mock(WeeklyPublishTaskRepository.class);
+        WeeklyHealthPublishingService service = new WeeklyHealthPublishingService(
+                userResolver, mock(PantryService.class), mock(WeeklyPlanRepository.class),
+                taskRepository, null, null, null, null,
+                mock(WeeklyMenuGenerationService.class), mock(ExecutorService.class));
+        when(userResolver.requireDatabaseUserId("wx-user")).thenReturn(7L);
+        WeeklyPublishTaskRecord preparing = new WeeklyPublishTaskRecord(
+                2L, 7L, 8L, "PREPARING", "20:00", "Asia/Shanghai",
+                "key", "", null, null);
+        when(taskRepository.findByPlanIdAndUserId(8L, 7L)).thenReturn(Optional.of(preparing));
+
+        var result = service.cancel("wx-user", 8L);
+
+        assertThat(result.success()).isTrue();
+        assertThat(result.status()).isEqualTo("CANCELLED");
+        verify(taskRepository).updateStatus(2L, "CANCELLED", "用户取消周计划发布");
+    }
+
+    /** 已排定发布的任务不能撤销，返回明确错误。 */
+    @Test
+    void cancelScheduledTaskIsRejected() {
+        BotUserResolver userResolver = mock(BotUserResolver.class);
+        WeeklyPublishTaskRepository taskRepository = mock(WeeklyPublishTaskRepository.class);
+        WeeklyHealthPublishingService service = new WeeklyHealthPublishingService(
+                userResolver, mock(PantryService.class), mock(WeeklyPlanRepository.class),
+                taskRepository, null, null, null, null,
+                mock(WeeklyMenuGenerationService.class), mock(ExecutorService.class));
+        when(userResolver.requireDatabaseUserId("wx-user")).thenReturn(7L);
+        WeeklyPublishTaskRecord scheduled = new WeeklyPublishTaskRecord(
+                2L, 7L, 8L, "SCHEDULED", "20:00", "Asia/Shanghai",
+                "key", "", null, null);
+        when(taskRepository.findByPlanIdAndUserId(8L, 7L)).thenReturn(Optional.of(scheduled));
+
+        var result = service.cancel("wx-user", 8L);
+
+        assertThat(result.success()).isFalse();
+        assertThat(result.errorCode()).isEqualTo("WEEKLY_TASK_ALREADY_SCHEDULED");
+        verify(taskRepository, org.mockito.Mockito.never())
+                .updateStatus(anyLong(), anyString(), anyString());
+    }
+
+    /** 未传计划编号时回退到最近一条待确认/运行中任务。 */
+    @Test
+    void cancelWithoutPlanIdFallsBackToLatestPending() {
+        BotUserResolver userResolver = mock(BotUserResolver.class);
+        WeeklyPublishTaskRepository taskRepository = mock(WeeklyPublishTaskRepository.class);
+        WeeklyHealthPublishingService service = new WeeklyHealthPublishingService(
+                userResolver, mock(PantryService.class), mock(WeeklyPlanRepository.class),
+                taskRepository, null, null, null, null,
+                mock(WeeklyMenuGenerationService.class), mock(ExecutorService.class));
+        when(userResolver.requireDatabaseUserId("wx-user")).thenReturn(7L);
+        WeeklyPublishTaskRecord pending = new WeeklyPublishTaskRecord(
+                2L, 7L, 8L, "PREPARING", "20:00", "Asia/Shanghai",
+                "key", "", null, null);
+        when(taskRepository.findLatestPending(7L)).thenReturn(Optional.of(pending));
+
+        var result = service.cancel("wx-user", null);
+
+        assertThat(result.success()).isTrue();
+        assertThat(result.status()).isEqualTo("CANCELLED");
+        verify(taskRepository).updateStatus(2L, "CANCELLED", "用户取消周计划发布");
+    }
+
+    /** 后台循环发现任务已取消时立即停止，不生成内容、不更新为 SCHEDULED。 */
+    @Test
+    void runPublishTaskStopsWhenCancelled() {
+        BotUserResolver userResolver = mock(BotUserResolver.class);
+        WeeklyPlanRepository planRepository = mock(WeeklyPlanRepository.class);
+        WeeklyPublishTaskRepository taskRepository = mock(WeeklyPublishTaskRepository.class);
+        DailyContentService dailyContentService = mock(DailyContentService.class);
+        WeeklyProgressNotificationService notificationService =
+                mock(WeeklyProgressNotificationService.class);
+        WeeklyHealthPublishingService service = new WeeklyHealthPublishingService(
+                userResolver, mock(PantryService.class), planRepository, taskRepository,
+                dailyContentService, null, null, notificationService,
+                mock(WeeklyMenuGenerationService.class), mock(ExecutorService.class));
+        when(userResolver.requireDatabaseUserId("wx-user")).thenReturn(7L);
+        WeeklyPublishTaskRecord cancelled = new WeeklyPublishTaskRecord(
+                2L, 7L, 8L, "CANCELLED", "20:00", "Asia/Shanghai",
+                "key", "", null, null);
+        when(taskRepository.findByIdAndUserId(2L, 7L)).thenReturn(Optional.of(cancelled));
+        WeeklyPlanRecord plan = new WeeklyPlanRecord(
+                8L, 7L, "2026-08-03", "{}", "{}", "[]", "[]", "{}",
+                null, "key", null, null, null);
+        when(planRepository.findByIdAndUserId(8L, 7L)).thenReturn(Optional.of(plan));
+
+        service.runPublishTask("wx-user", 2L, "20:00");
+
+        verify(dailyContentService, org.mockito.Mockito.never()).generateDailyContent(any());
+        verify(taskRepository, org.mockito.Mockito.never())
+                .updateStatus(eq(2L), eq("SCHEDULED"), anyString());
+        verify(notificationService).sendOrQueue(eq("wx-user"), eq(2L), contains("已取消"));
     }
 }

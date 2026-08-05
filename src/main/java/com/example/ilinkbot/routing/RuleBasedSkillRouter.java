@@ -75,9 +75,14 @@ public class RuleBasedSkillRouter {
         boolean arrangeWord = containsAny(text, "安排", "生成", "准备", "帮我", "规划");
         boolean statusWord = containsAny(text, "状态", "进度");
         boolean adjustWord = containsAny(text, "调整", "改成", "换", "修改", "重来");
+        boolean cancelWord = containsAny(text, "取消", "终止", "停止", "不要发");
         if (!((weeklyWord && (publishWord || arrangeWord || adjustWord || statusWord))
                 || (menuWord && publishWord))) {
             return null;
+        }
+        if (cancelWord) {
+            return RouteDecision.skill(RelationType.NEW_TOPIC, WeeklyPublishSkill.CODE,
+                    WeeklyPublishSkill.ACTION_CANCEL, Map.of(), 90, RiskLevel.WRITE, "WEEKLY_CANCEL");
         }
         if (statusWord) {
             return RouteDecision.skill(RelationType.NEW_TOPIC, WeeklyPublishSkill.CODE,

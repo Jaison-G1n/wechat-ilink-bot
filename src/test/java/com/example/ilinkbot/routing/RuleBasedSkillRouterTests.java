@@ -59,6 +59,16 @@ class RuleBasedSkillRouterTests {
     }
 
     @Test
+    void weeklyCancelRoutesToWeeklyPublishSkill() {
+        RouteDecision decision = router.classify("取消周计划发布");
+        assertThat(decision.skillCode()).isEqualTo("WEEKLY_PUBLISH");
+        assertThat(decision.actionCode()).isEqualTo("CANCEL_WEEKLY_PUBLISH");
+        assertThat(router.classify("终止下周菜单发布").actionCode()).isEqualTo("CANCEL_WEEKLY_PUBLISH");
+        assertThat(router.classify("停止本周发布").actionCode()).isEqualTo("CANCEL_WEEKLY_PUBLISH");
+        assertThat(router.classify("取消").routeType()).isEqualTo(RouteType.NONE);
+    }
+
+    @Test
     void singleNoteEditRoutesToXiaohongshuPublishSkill() {
         RouteDecision title = router.classify("把标题改成减脂早餐");
         assertThat(title.skillCode()).isEqualTo("XIAOHONGSHU_PUBLISH");

@@ -13,6 +13,7 @@ import com.example.ilinkbot.router.FastTextRouteClassifier;
 import com.example.ilinkbot.router.TextRouteResult;
 import com.example.ilinkbot.skill.runtime.SkillExecutionService;
 import com.example.ilinkbot.skill.runtime.SkillRegistry;
+import com.example.ilinkbot.skill.api.CancellableBusinessSkill;
 import com.example.ilinkbot.skill.api.SkillResult;
 import com.example.ilinkbot.skill.api.SkillStatus;
 import com.example.ilinkbot.skill.runtime.session.SkillSession;
@@ -432,9 +433,20 @@ public class SkillMessagePipeline {
                 if (active.isEmpty()) {
                     return TextRouteResult.handled("当前没有进行中的任务。");
                 }
-                skillExecutionService.cancelSession(request, active.get());
+                SkillSession session = active.get();
+                String reply = "已取消当前任务。";
+                SkillRegistry.SkillEntry entry = skillRegistry.find(session.skillCode()).orElse(null);
+                if (entry != null && entry.skill() instanceof CancellableBusinessSkill<?, ?> cancellable) {
+                    Object parameters = entry.codec().fromParameters(session.collectedParameters());
+                    SkillResult<?> cancelled = ((CancellableBusinessSkill<Object, Object>) cancellable)
+                            .cancel(request, session, parameters);
+                    if (cancelled != null && StringUtils.hasText(cancelled.userMessage())) {
+                        reply = cancelled.userMessage();
+                    }
+                }
+                skillExecutionService.cancelSession(request, session);
                 runtimeContextStore.save(runtime.withActiveSkillSessionId(null).withPendingConfirmationId(null));
-                return TextRouteResult.handled("已取消当前任务。");
+                return TextRouteResult.handled(reply);
             }
             case PAUSE -> {
                 if (active.isEmpty()) {

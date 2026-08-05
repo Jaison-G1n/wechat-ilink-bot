@@ -269,6 +269,43 @@ public class WeeklyHealthPublishingService {
                 weekStart, publishTime, forceRegenerate);
     }
 
+    /** 用户主动取消周计划发布：待确认或后台运行中的任务标记为 CANCELLED，后台循环会在下一步停止。 */
+    public WeeklyWorkflowResult cancel(String ilinkUserId, Long weeklyPlanId) {
+        long userId;
+        try {
+            userId = userResolver.requireDatabaseUserId(ilinkUserId);
+        } catch (RuntimeException exception) {
+            return WeeklyWorkflowResult.failure("CANCEL", "USER_CONTEXT_REQUIRED", exception.getMessage(), List.of());
+        }
+        WeeklyPublishTaskRecord task = weeklyPlanId == null
+                ? taskRepository.findLatestPending(userId).orElse(null)
+                : taskRepository.findByPlanIdAndUserId(weeklyPlanId, userId).orElse(null);
+        if (task == null) {
+            return WeeklyWorkflowResult.failure("CANCEL", "WEEKLY_TASK_NOT_FOUND",
+                    "没有找到可取消的周计划发布任务", List.of());
+        }
+        if ("SCHEDULED".equals(task.status())) {
+            return WeeklyWorkflowResult.failure("CANCEL", "WEEKLY_TASK_ALREADY_SCHEDULED",
+                    "该周计划已排定发布，无法撤销已提交到小红书的定时发布", List.of());
+        }
+        if ("FAILED".equals(task.status())) {
+            return new WeeklyWorkflowResult(true, "CANCEL", "FAILED", task.id(), task.weeklyPlanId(),
+                    null, null, null, null, false, 0, List.of(), List.of(), List.of(), null,
+                    "该周计划任务已结束（FAILED），无需取消");
+        }
+        if ("CANCELLED".equals(task.status())) {
+            return new WeeklyWorkflowResult(true, "CANCEL", "CANCELLED", task.id(), task.weeklyPlanId(),
+                    null, null, null, null, false, 0, List.of(), List.of(), List.of(), null,
+                    "该周计划发布已取消");
+        }
+        taskRepository.updateStatus(task.id(), "CANCELLED", "用户取消周计划发布");
+        log.info("流程=周计划 步骤=用户取消周计划发布 userId={} taskId={} planId={}",
+                userId, task.id(), task.weeklyPlanId());
+        return new WeeklyWorkflowResult(true, "CANCEL", "CANCELLED", task.id(), task.weeklyPlanId(),
+                null, null, null, null, false, 0, List.of(), List.of(), List.of(), null,
+                "已取消周计划发布（任务编号 " + task.id() + "）");
+    }
+
     @Transactional(readOnly = true)
     public WeeklyWorkflowResult status(String ilinkUserId, Long weeklyPlanId) {
         long userId;
@@ -302,16 +339,21 @@ public class WeeklyHealthPublishingService {
         return resultFrom(plan, task, target, budget, List.of(), null, true);
     }
 
-    private void runPublishTask(String ilinkUserId, long taskId, String publishTime) {
-        WeeklyPublishTaskRecord task = taskRepository.findByIdAndUserId(taskId,
-                userResolver.requireDatabaseUserId(ilinkUserId)).orElse(null);
+    void runPublishTask(String ilinkUserId, long taskId, String publishTime) {
+        long userId = userResolver.requireDatabaseUserId(ilinkUserId);
+        WeeklyPublishTaskRecord task = taskRepository.findByIdAndUserId(taskId, userId).orElse(null);
         if (task == null) return;
         try {
             notifyUser(ilinkUserId, taskId, "周计划后台任务已开始，接下来会按第1天到第7天依次生成文案、配图并提交小红书定时发布。" + System.lineSeparator() + "任务编号：" + taskId);
             LocalDate start = LocalDate.parse(weeklyPlanRepository
-                    .findByIdAndUserId(task.weeklyPlanId(), userResolver.requireDatabaseUserId(ilinkUserId))
+                    .findByIdAndUserId(task.weeklyPlanId(), userId)
                     .orElseThrow().planWeekStart());
             for (int day = 0; day < DAYS; day++) {
+                if (isCancelled(taskId, userId)) {
+                    notifyUser(ilinkUserId, taskId, "周计划发布已取消，已生成的内容保留为草稿，不再提交发布。");
+                    log.info("流程=周计划 步骤=任务已取消，停止后台发布 taskId={}", taskId);
+                    return;
+                }
                 String planDate = start.plusDays(day).toString();
                 int dayNumber = day + 1;
                 log.info("weekly publish daily content started day={} planDate={} taskId={}",
@@ -335,6 +377,11 @@ public class WeeklyHealthPublishingService {
                     notifyUser(ilinkUserId, taskId, "第" + dayNumber + "天（" + planDate
                             + "）配图生成失败，暂未提交小红书，请查看日志后重试。");
                     throw new IllegalStateException("daily draft media not ready id=" + draft.draftId());
+                }
+                if (isCancelled(taskId, userId)) {
+                    notifyUser(ilinkUserId, taskId, "周计划发布已取消，当天草稿保留为草稿，不再提交发布。");
+                    log.info("流程=周计划 步骤=任务已取消，停止当天提交 taskId={} day={}", taskId, dayNumber);
+                    return;
                 }
                 if ("PUBLISHED".equals(draft.status())) {
                     notifyUser(ilinkUserId, taskId, formatDailyCompletion(
@@ -374,6 +421,13 @@ public class WeeklyHealthPublishingService {
             notifyUser(ilinkUserId, taskId, "周计划后台发布中断，任务已标记为失败，请发送“重新生成一周计划”后再试。");
             log.error("流程=周计划 步骤=后台发布失败 taskId={} planId={}", taskId, task.weeklyPlanId(), exception);
         }
+    }
+
+    /** 后台循环检查：任务已被用户取消（或记录消失）时立即停止。 */
+    private boolean isCancelled(long taskId, long userId) {
+        return taskRepository.findByIdAndUserId(taskId, userId)
+                .map(task -> "CANCELLED".equals(task.status()))
+                .orElse(true);
     }
 
     /** Builds the single compact success notification emitted for one publishing day. */

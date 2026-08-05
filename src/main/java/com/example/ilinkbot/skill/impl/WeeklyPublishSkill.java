@@ -9,6 +9,7 @@ import com.example.ilinkbot.routing.FieldType;
 import com.example.ilinkbot.routing.MissingField;
 import com.example.ilinkbot.service.weekly.WeeklyHealthPublishingService;
 import com.example.ilinkbot.skill.api.ActionPreview;
+import com.example.ilinkbot.skill.api.CancellableBusinessSkill;
 import com.example.ilinkbot.skill.api.ConfirmableBusinessSkill;
 import com.example.ilinkbot.skill.api.RiskLevel;
 import com.example.ilinkbot.skill.api.SkillInputSchemaProvider;
@@ -28,6 +29,7 @@ import org.springframework.util.StringUtils;
 @Component
 public class WeeklyPublishSkill implements
         ConfirmableBusinessSkill<WeeklyPublishSkill.WeeklyParameters, Object>,
+        CancellableBusinessSkill<WeeklyPublishSkill.WeeklyParameters, Object>,
         SkillParameterCodec<WeeklyPublishSkill.WeeklyParameters>,
         SkillInputSchemaProvider {
 
@@ -36,6 +38,7 @@ public class WeeklyPublishSkill implements
     public static final String ACTION_ADJUST = "ADJUST_WEEKLY_PLAN";
     public static final String ACTION_STATUS = "VIEW_WEEKLY_STATUS";
     public static final String ACTION_CONFIRM = "CONFIRM_WEEKLY_PUBLISH";
+    public static final String ACTION_CANCEL = "CANCEL_WEEKLY_PUBLISH";
     private static final int VERSION = 1;
 
     private static final Pattern PEOPLE = Pattern.compile("(\\d+|[一二两三四五六七八九十]+)\\s*(?:个)?人");
@@ -84,7 +87,8 @@ public class WeeklyPublishSkill implements
                         ACTION_PREPARE, RiskLevel.GENERATE,
                         ACTION_ADJUST, RiskLevel.GENERATE,
                         ACTION_STATUS, RiskLevel.READ,
-                        ACTION_CONFIRM, RiskLevel.WRITE));
+                        ACTION_CONFIRM, RiskLevel.WRITE,
+                        ACTION_CANCEL, RiskLevel.WRITE));
     }
 
     @Override
@@ -95,6 +99,7 @@ public class WeeklyPublishSkill implements
             case ACTION_ADJUST -> adjust(context, session, parameters);
             case ACTION_STATUS -> status(context, session, parameters);
             case ACTION_CONFIRM -> prepareConfirm(context, session, parameters);
+            case ACTION_CANCEL -> cancel(context, session, parameters);
             default -> SkillResult.failure(CODE, VERSION, session.actionCode(), "UNKNOWN_ACTION",
                     "未知操作：" + session.actionCode(), context.traceId());
         };
@@ -276,6 +281,21 @@ public class WeeklyPublishSkill implements
         }
         return SkillResult.success(CODE, VERSION, session.actionCode(), result,
                 StringUtils.hasText(result.errorMessage()) ? result.errorMessage() : "周计划已确认发布。",
+                context.traceId());
+    }
+
+    @Override
+    public SkillResult<Object> cancel(RequestContext context, SkillSession session,
+            WeeklyParameters parameters) {
+        Long weeklyPlanId = resolveWeeklyPlanId(parameters, session);
+        WeeklyWorkflowResult result = publishingService.cancel(context.userId(), weeklyPlanId);
+        if (result == null || !result.success()) {
+            return SkillResult.failure(CODE, VERSION, session.actionCode(),
+                    result == null ? "WEEKLY_CANCEL_FAILED" : result.errorCode(),
+                    result == null ? "周计划取消失败" : result.errorMessage(), context.traceId());
+        }
+        return SkillResult.success(CODE, VERSION, session.actionCode(), result,
+                StringUtils.hasText(result.errorMessage()) ? result.errorMessage() : "周计划发布已取消。",
                 context.traceId());
     }
 

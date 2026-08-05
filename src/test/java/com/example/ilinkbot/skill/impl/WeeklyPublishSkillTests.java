@@ -128,6 +128,33 @@ class WeeklyPublishSkillTests {
         assertThat(result.userMessage()).isEqualTo("请提供每天发布时间，例如 20:00");
     }
 
+    @Test
+    void cancelActionCancelsTask() {
+        WeeklyWorkflowResult cancelled = new WeeklyWorkflowResult(true, "CANCEL", "CANCELLED", 7L, 5L,
+                null, null, null, null, false, 0, List.of(), List.of(), List.of(), null,
+                "已取消周计划发布（任务编号 7）");
+        when(publishingService.cancel(eq("u1"), eq(5L))).thenReturn(cancelled);
+        SkillResult<?> result = skill.handle(context, session("CANCEL_WEEKLY_PUBLISH"),
+                new WeeklyPublishSkill.WeeklyParameters(null, null, null, null, null, false,
+                        5L, null));
+        assertThat(result.status()).isEqualTo(SkillStatus.SUCCEEDED);
+        assertThat(result.userMessage()).contains("已取消");
+        verify(publishingService).cancel("u1", 5L);
+    }
+
+    @Test
+    void cancelWithoutPlanIdFallsBackToLatestTask() {
+        WeeklyWorkflowResult cancelled = new WeeklyWorkflowResult(true, "CANCEL", "CANCELLED", 7L, 5L,
+                null, null, null, null, false, 0, List.of(), List.of(), List.of(), null,
+                "已取消周计划发布（任务编号 7）");
+        when(publishingService.cancel(eq("u1"), eq(null))).thenReturn(cancelled);
+        SkillResult<?> result = skill.handle(context, session("CANCEL_WEEKLY_PUBLISH"),
+                new WeeklyPublishSkill.WeeklyParameters(null, null, null, null, null, false,
+                        null, null));
+        assertThat(result.status()).isEqualTo(SkillStatus.SUCCEEDED);
+        verify(publishingService).cancel("u1", null);
+    }
+
     private WeeklyWorkflowResult previewResult() {
         return new WeeklyWorkflowResult(true, "PREPARE", "AWAITING_CONFIRMATION", 7L, 5L,
                 "2026-08-03", BigDecimal.valueOf(1500), BigDecimal.valueOf(600),
