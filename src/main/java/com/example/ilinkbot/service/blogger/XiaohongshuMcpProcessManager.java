@@ -54,7 +54,8 @@ public class XiaohongshuMcpProcessManager {
             builder.redirectErrorStream(true);
             Process started = builder.start();
             this.process = started;
-            log.info("xiaohongshu-mcp 进程已启动 pid={} path={}", started.pid(), path);
+            log.info("xiaohongshu-mcp 进程已启动 pid={} path={} port={} headless={}",
+                    started.pid(), path, port, properties.isProcessHeadless());
             consumeOutput(started);
             if (waitForPort(port)) {
                 log.info("xiaohongshu-mcp 就绪，端口 {} 已监听", port);
