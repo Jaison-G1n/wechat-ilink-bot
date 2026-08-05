@@ -3,6 +3,11 @@ package com.example.ilinkbot.service.content;
 import com.example.ilinkbot.db.model.content.DailyContentPlanRecord;
 import com.example.ilinkbot.db.model.content.WeeklyPlanRecord;
 import com.example.ilinkbot.exception.ContentException;
+import com.example.ilinkbot.knowledge.KnowledgeCitation;
+import com.example.ilinkbot.knowledge.KnowledgeContext;
+import com.example.ilinkbot.knowledge.KnowledgePackage;
+import com.example.ilinkbot.knowledge.KnowledgeQuery;
+import com.example.ilinkbot.knowledge.KnowledgeRetriever;
 import com.example.ilinkbot.model.nutrition.NutritionIngredient;
 import com.example.ilinkbot.model.nutrition.NutritionRequest;
 import com.example.ilinkbot.model.nutrition.NutritionResult;
@@ -49,6 +54,7 @@ public class ContentGenerationService {
     @Qualifier("plainChatClient")
     private final ChatClient chatClient;
     private final NutritionService nutritionService;
+    private final KnowledgeRetriever knowledgeRetriever;
 
     public GenerationResult generateFullContent(WeeklyPlanRecord weekly, DailyContentPlanRecord daily,
             String planDate, String category) {
@@ -153,6 +159,7 @@ public class ContentGenerationService {
         sb.append("硬性要求：正文第一行必须是“Day ").append(dailyMenu.dayNumber())
                 .append(" | ").append(dailyMenu.planDate()).append("”；标题、正文、做法和配图提示词"
                         + "只能描述上述当天菜单，不得引用其他日期的菜品，也不得自行编造或替换菜品。\n");
+        appendKnowledgeRules(sb, dailyMenu.menuJson());
         sb.append("\n").append(CONTENT_PROMPT);
         return sb.toString();
     }
@@ -168,10 +175,44 @@ public class ContentGenerationService {
         if (StringUtils.hasText(category)) {
             sb.append("Content category: ").append(category).append("\n");
         }
+        appendKnowledgeRules(sb, null);
         sb.append("Return only the JSON fields required by the content-generation schema.\n")
                 .append(CONTENT_PROMPT)
                 .append("\nFinal single-note rule: ignore weekly dates and menus; write only around the creative topic, with no Day labels or date prefixes.\n");
         return sb.toString();
+    }
+
+    /** 按场景检索规则文档并拼成"创作规范"段；检索异常或为空时静默降级，不阻断生成。 */
+    private void appendKnowledgeRules(StringBuilder sb, String menuJson) {
+        try {
+            List<KnowledgeCitation> citations = new ArrayList<>();
+            citations.addAll(retrieveKnowledge(KnowledgePackage.BRAND_VOICE,
+                    "小红书 文案 语气 风格 品牌 合规"));
+            citations.addAll(retrieveKnowledge(KnowledgePackage.XIAOHONGSHU_CONTENT,
+                    "标题 正文 封面 话题 结构 小红书"));
+            citations.addAll(retrieveKnowledge(KnowledgePackage.HEALTH_SAFETY,
+                    "健康 安全 边界 夸大 参考估算 医疗"));
+            if (StringUtils.hasText(menuJson) && menuJson.contains("ingredients")) {
+                citations.addAll(retrieveKnowledge(KnowledgePackage.RECIPE_INGREDIENT,
+                        "食材 规则 份量 替换 库存"));
+            }
+            if (citations.isEmpty()) {
+                return;
+            }
+            sb.append("\n【创作规范（必须遵守）】\n");
+            for (KnowledgeCitation citation : citations) {
+                sb.append("- ").append(citation.title()).append("：").append(citation.snippet()).append("\n");
+            }
+            log.info("ContentGeneration knowledge rules injected count={}", citations.size());
+        } catch (RuntimeException exception) {
+            log.warn("ContentGeneration knowledge retrieval failed, degrade without rules", exception);
+        }
+    }
+
+    private List<KnowledgeCitation> retrieveKnowledge(KnowledgePackage knowledgePackage, String keywords) {
+        KnowledgeContext context = knowledgeRetriever.retrieve(
+                new KnowledgeQuery(knowledgePackage, keywords, List.of(), 5, 2500));
+        return context == null ? List.of() : context.citations();
     }
 
     /** Ensures every persisted post can be identified as the exact day in the weekly plan. */
