@@ -226,8 +226,10 @@ public class WeeklyPublishSkill implements
                         context.traceId());
             }
             return SkillResult.failure(CODE, VERSION, session.actionCode(),
+                    StringUtils.hasText(result.errorMessage()) ? result.errorMessage() : "周计划准备失败",
                     result == null ? "WEEKLY_PREPARE_FAILED" : result.errorCode(),
-                    result == null ? "周计划准备失败" : result.errorMessage(), context.traceId());
+                    result == null ? "周计划准备失败" : result.errorMessage(),
+                    context.traceId());
         }
         Map<String, Object> after = Map.of(
                 "weeklyPlanId", result.weeklyPlanId(),

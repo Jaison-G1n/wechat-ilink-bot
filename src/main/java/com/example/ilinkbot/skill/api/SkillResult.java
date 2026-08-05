@@ -42,10 +42,16 @@ public record SkillResult<R>(
     }
 
     public static <R> SkillResult<R> failure(
-            String skillCode, int skillVersion, String actionCode, String errorCode, String errorMessage,
-            String traceId) {
+            String skillCode, int skillVersion, String actionCode,
+            String errorCode, String errorMessage, String traceId) {
+        return failure(skillCode, skillVersion, actionCode, null, errorCode, errorMessage, traceId);
+    }
+
+    public static <R> SkillResult<R> failure(
+            String skillCode, int skillVersion, String actionCode,
+            String userMessage, String errorCode, String errorMessage, String traceId) {
         return new SkillResult<>(skillCode, skillVersion, actionCode, SkillStatus.FAILED, null,
-                List.of(), null, null, List.of(), errorMessage, errorCode, errorMessage, traceId);
+                List.of(), null, null, List.of(), userMessage, errorCode, errorMessage, traceId);
     }
 
     public static <R> SkillResult<R> cancelled(

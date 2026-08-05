@@ -125,7 +125,7 @@ public class WeeklyHealthPublishingService {
             return WeeklyWorkflowResult.failure("PREPARE", "INVALID_WEEK_START", "周一日期必须是 YYYY-MM-DD", List.of("weekStart"));
         }
         if (start.getDayOfWeek().getValue() != 1) {
-            return WeeklyWorkflowResult.failure("PREPARE", "WEEK_START_MUST_BE_MONDAY", "weekStart 必须是周一", List.of("weekStart"));
+            return WeeklyWorkflowResult.failure("PREPARE", "WEEK_START_MUST_BE_MONDAY", "周计划需要从周一开始，例如 2026-08-10。", List.of("weekStart"));
         }
         if (StringUtils.hasText(publishTime) && !validTime(publishTime)) {
             return WeeklyWorkflowResult.failure("PREPARE", "INVALID_PUBLISH_TIME", "发布时间必须是 HH:mm", List.of("publishTime"));
@@ -249,7 +249,7 @@ public class WeeklyHealthPublishingService {
         }
         if (!publishWindowValid(task.weeklyPlanId(), userId, effectiveTime)) {
             return WeeklyWorkflowResult.failure("CONFIRM", "PUBLISH_WINDOW_INVALID",
-                    "小红书定时发布需要距离现在至少1小时且不超过14天", List.of("publishTime"));
+                    "小红书定时发布只能安排在未来 1 小时到 14 天内，建议换成更近的一周。", List.of("publishTime"));
         }
         taskRepository.updatePublishTime(task.id(), effectiveTime);
         taskRepository.updateStatus(task.id(), "PREPARING", "");
@@ -404,7 +404,7 @@ public class WeeklyHealthPublishingService {
                 }
                 String scheduleAt = scheduleAt(planDate, publishTime);
                 var published = mcpPublishService.publish(ilinkUserId, draft.draftId(),
-                        new XiaohongshuPublishOptions(null, true, scheduleAt, List.of()));
+                        new XiaohongshuPublishOptions(null, false, scheduleAt, List.of()));
                 if (!published.success()) {
                     notifyUser(ilinkUserId, taskId, "第" + dayNumber + "天（" + planDate + "）提交小红书失败："
                             + safeDisplay(published.errorMessage(), published.errorCode()));
