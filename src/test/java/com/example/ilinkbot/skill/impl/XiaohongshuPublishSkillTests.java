@@ -63,7 +63,7 @@ class XiaohongshuPublishSkillTests {
         return new SkillSession(
                 "s1", 1L, "conv-1", XiaohongshuPublishSkill.CODE, 1, action,
                 SkillSessionState.ACTIVE, Map.of(), List.of(), List.of(),
-                null, null, preview, null, null, 1,
+                null, null, preview, List.of(), null, null, 1,
                 Instant.now().plusSeconds(3600), Instant.now(), Instant.now(), 1);
     }
 
