@@ -155,6 +155,23 @@ class WeeklyPublishSkillTests {
         verify(publishingService).cancel("u1", null);
     }
 
+    @Test
+    void prepareConfirmPreviewCarriesTaskIdentity() {
+        WeeklyWorkflowResult status = new WeeklyWorkflowResult(true, "STATUS", "AWAITING_CONFIRMATION",
+                7L, 5L, "2026-08-03", null, null, null, false, 7,
+                List.of(), List.of(), List.of(), null, null);
+        when(publishingService.status(eq("u1"), eq(5L))).thenReturn(status);
+
+        SkillResult<?> result = skill.handle(context, session("CONFIRM_WEEKLY_PUBLISH"),
+                new WeeklyPublishSkill.WeeklyParameters(3, new BigDecimal("700"), "不吃辣",
+                        "2026-08-03", "20:00", false, 5L, null));
+
+        assertThat(result.status()).isEqualTo(SkillStatus.NEEDS_CONFIRMATION);
+        assertThat(result.preview().after())
+                .containsEntry("weeklyPlanId", 5L)
+                .containsEntry("taskId", 7L);
+    }
+
     private WeeklyWorkflowResult previewResult() {
         return new WeeklyWorkflowResult(true, "PREPARE", "AWAITING_CONFIRMATION", 7L, 5L,
                 "2026-08-03", BigDecimal.valueOf(1500), BigDecimal.valueOf(600),

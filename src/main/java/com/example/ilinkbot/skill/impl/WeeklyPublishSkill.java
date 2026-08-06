@@ -254,14 +254,22 @@ public class WeeklyPublishSkill implements
     }
 
     private SkillResult<Object> prepareConfirm(RequestContext context, SkillSession session,
-            WeeklyParameters parameters) {
+                                               WeeklyParameters parameters) {
         Long weeklyPlanId = resolveWeeklyPlanId(parameters, session);
         if (weeklyPlanId == null) {
             return SkillResult.failure(CODE, VERSION, session.actionCode(), "WEEKLY_PLAN_ID_MISSING",
                     "缺少周计划编号，请先生成周计划菜单", context.traceId());
         }
+        Long taskId = resolveTaskId(context, weeklyPlanId, session);
+        if (taskId == null) {
+            return SkillResult.failure(CODE, VERSION, session.actionCode(), "WEEKLY_TASK_ID_MISSING",
+                    "未找到周计划任务，请先生成周计划菜单", context.traceId());
+        }
+        Map<String, Object> identity = Map.of(
+                "weeklyPlanId", weeklyPlanId,
+                "taskId", taskId);
         ActionPreview preview = new ActionPreview(ACTION_CONFIRM, "将确认周计划七天菜单并定时发布到小红书",
-                Map.of("weeklyPlanId", weeklyPlanId), Map.of("weeklyPlanId", weeklyPlanId));
+                identity, identity);
         return SkillResult.needsConfirmation(CODE, VERSION, session.actionCode(), preview, null,
                 "将确认周计划（编号 " + weeklyPlanId + "）并定时发布到小红书。请明确回复“确认发布”。",
                 context.traceId());
@@ -278,8 +286,10 @@ public class WeeklyPublishSkill implements
                 true, parameters.publishTime());
         if (result == null || !result.success()) {
             return SkillResult.failure(CODE, VERSION, session.actionCode(),
+                    result == null ? "周计划发布失败" : result.errorMessage(),
                     result == null ? "WEEKLY_PUBLISH_FAILED" : result.errorCode(),
-                    result == null ? "周计划发布失败" : result.errorMessage(), context.traceId());
+                    result == null ? "周计划发布失败" : result.errorMessage(),
+                    context.traceId());
         }
         return SkillResult.success(CODE, VERSION, session.actionCode(), result,
                 StringUtils.hasText(result.errorMessage()) ? result.errorMessage() : "周计划已确认发布。",
@@ -312,6 +322,17 @@ public class WeeklyPublishSkill implements
             }
         }
         return null;
+    }
+
+    private Long resolveTaskId(RequestContext context, Long weeklyPlanId, SkillSession session) {
+        if (session.previewData() != null) {
+            Object value = session.previewData().get("taskId");
+            if (value instanceof Number number) {
+                return number.longValue();
+            }
+        }
+        WeeklyWorkflowResult status = publishingService.status(context.userId(), weeklyPlanId);
+        return status == null || !status.success() ? null : status.taskId();
     }
 
     private String previewMessage(WeeklyWorkflowResult result) {
