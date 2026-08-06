@@ -207,9 +207,10 @@ public class SkillExecutionService {
         }
 
         SkillRegistry.SkillEntry entry = registry.require(record.skillCode());
+        Map<String, Object> keyParameters = idempotencyKeyParameters(session);
         String idempotencyKey = idempotencyRuntime.key(
                 context.resolvedDatabaseUserId(), record.skillCode(), record.actionCode(),
-                session.collectedParameters());
+                keyParameters);
         Optional<String> existing = idempotencyRuntime.existingResult(idempotencyKey);
         if (existing.isPresent()) {
             SkillResult<?> replay = SkillResult.success(record.skillCode(), entry.skill().version(),
@@ -405,6 +406,22 @@ public class SkillExecutionService {
             return HexFormat.of().formatHex(digest.digest(value.getBytes(StandardCharsets.UTF_8)));
         } catch (NoSuchAlgorithmException exception) {
             throw new IllegalStateException("SHA-256 unavailable", exception);
+        }
+    }
+
+    /** 幂等键的业务身份：除用户输入外，叠加预览中的业务编号，避免同参数的新任务被旧任务重放。 */
+    private Map<String, Object> idempotencyKeyParameters(SkillSession session) {
+        Map<String, Object> parameters = new LinkedHashMap<>(session.collectedParameters());
+        if (session.previewData() != null) {
+            addBusinessIdentity(parameters, session.previewData(), "weeklyPlanId");
+            addBusinessIdentity(parameters, session.previewData(), "taskId");
+        }
+        return parameters;
+    }
+
+    private void addBusinessIdentity(Map<String, Object> parameters, Map<String, Object> previewData, String key) {
+        if (previewData.get(key) != null) {
+            parameters.put(key, previewData.get(key));
         }
     }
 }
