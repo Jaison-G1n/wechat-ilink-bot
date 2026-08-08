@@ -29,6 +29,12 @@ public class GroceryService {
     private static final Set<String> PANTRY_STAPLES = Set.of(
             "盐", "食盐", "糖", "白糖", "生抽", "老抽", "酱油", "醋", "料酒", "蚝油",
             "食用油", "油", "淀粉", "玉米淀粉", "胡椒粉", "花椒", "葱", "大葱", "姜", "生姜", "蒜", "大蒜");
+    /** 常见同义/异体食材名：模型或菜谱可能写“西蓝花”，库存记录为“西兰花”。 */
+    private static final Map<String, String> INGREDIENT_SYNONYMS = Map.of(
+            "西蓝花", "西兰花",
+            "西红柿", "番茄",
+            "马铃薯", "土豆",
+            "鸡胸", "鸡胸肉");
     private final LocalGroceryPriceCatalog priceCatalog;
     private final GroceryPriceEstimator priceEstimator;
 
@@ -51,7 +57,8 @@ public class GroceryService {
                     skippedStaples++;
                     continue;
                 }
-                BigDecimal missing = calculateMissingQuantity(required, stocks.get(required.name().trim()), warnings);
+                BigDecimal missing = calculateMissingQuantity(
+                        required, stocks.get(normalizeIngredientName(required.name())), warnings);
                 if (missing.signum() > 0) {
                     items.add(ShoppingItem.unpriced(
                             required.name().trim(), missing.stripTrailingZeros(), normalizeUnit(required.unit())));
@@ -115,7 +122,8 @@ public class GroceryService {
         for (Ingredient ingredient : ingredients) {
             try {
                 validateIngredient(ingredient, "库存");
-                grouped.computeIfAbsent(ingredient.name().trim(), ignored -> new ArrayList<>()).add(ingredient);
+                grouped.computeIfAbsent(normalizeIngredientName(ingredient.name()),
+                        ignored -> new ArrayList<>()).add(ingredient);
             } catch (IllegalArgumentException e) {
                 warnings.add(e.getMessage());
             }
@@ -131,14 +139,20 @@ public class GroceryService {
     ) {
         BigDecimal requiredBase = toBase(required.quantity(), required.unit());
         BigDecimal availableBase = BigDecimal.ZERO;
+        boolean hasStock = available != null && !available.isEmpty();
         if (available != null) {
             for (Ingredient stock : available) {
-                if (!sameUnitType(required.unit(), stock.unit())) {
-                    warnings.add(required.name().trim() + "的需求单位与库存单位无法换算，未扣除该库存");
-                } else {
+                if (sameUnitType(required.unit(), stock.unit())) {
                     availableBase = availableBase.add(toBase(stock.quantity(), stock.unit()));
                 }
             }
+        }
+        // 有库存但单位无法换算（如需求 150 克鸡蛋、库存 6 个鸡蛋）：
+        // 不猜测换算，默认按库存优先、不重复采购，并明确提示用户核对。
+        if (hasStock && availableBase.signum() == 0) {
+            warnings.add("库存已有" + required.name().trim()
+                    + "（单位与需求无法直接换算），未计入采购清单；若库存不足请说明补充。");
+            return BigDecimal.ZERO;
         }
         return fromBase(requiredBase.subtract(availableBase).max(BigDecimal.ZERO), required.unit());
     }
@@ -231,6 +245,12 @@ public class GroceryService {
             case "个", "只", "枚", "颗" -> "个";
             default -> unit.trim();
         };
+    }
+
+    /** 归一化食材名：去空白 + 同义词统一，保证库存与需求的扣减匹配。 */
+    private String normalizeIngredientName(String name) {
+        String trimmed = name == null ? "" : name.trim();
+        return INGREDIENT_SYNONYMS.getOrDefault(trimmed, trimmed);
     }
 
     private BigDecimal money(BigDecimal amount) {

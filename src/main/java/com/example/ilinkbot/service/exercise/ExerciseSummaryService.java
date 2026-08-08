@@ -16,8 +16,12 @@ public class ExerciseSummaryService {
         var summary = ledgerRepository.sumByUserIdAndDate(userId, date.toString());
         double planned = summary.plannedCalories();
         double actual = summary.actualCalories();
+        if (planned <= 0) {
+            // 今日没有计划目标时不存在完成率：不要返回 0%，否则用户刚跑完 5 公里却被说成“完成 0%”。
+            return ExerciseSummaryResult.noPlanToday(date.toString(), actual);
+        }
         double difference = Math.round((actual - planned) * 10.0) / 10.0;
-        double rate = planned > 0 ? Math.round(actual / planned * 1000.0) / 10.0 : 0.0;
+        double rate = Math.round(actual / planned * 1000.0) / 10.0;
         return ExerciseSummaryResult.success(date.toString(), planned, actual, difference, rate);
     }
 }

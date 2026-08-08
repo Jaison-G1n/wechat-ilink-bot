@@ -28,10 +28,40 @@ class RuleBasedSkillRouterTests {
     }
 
     @Test
+    void planAcceptanceRoutesToSaveDailyPlan() {
+        assertThat(router.classify("就用这个计划").actionCode()).isEqualTo("SAVE_DAILY_PLAN");
+        assertThat(router.classify("把这个计划设为目标").actionCode()).isEqualTo("SAVE_DAILY_PLAN");
+        assertThat(router.classify("确认这个计划").actionCode()).isEqualTo("SAVE_DAILY_PLAN");
+        assertThat(router.classify("设定今日运动目标").actionCode()).isEqualTo("SAVE_DAILY_PLAN");
+    }
+
+    @Test
     void routesHealthProfileView() {
         RouteDecision decision = router.classify("查看我的健康档案");
         assertThat(decision.skillCode()).isEqualTo("HEALTH_GOAL_PLANNING");
         assertThat(decision.actionCode()).isEqualTo("VIEW_PROFILE");
+    }
+
+    @Test
+    void routesHealthProfileStatementWithoutModifyKeyword() {
+        RouteDecision decision = router.classify("我身高175，体重70kg，男，21岁");
+        assertThat(decision.routeType()).isEqualTo(RouteType.SKILL);
+        assertThat(decision.skillCode()).isEqualTo("HEALTH_GOAL_PLANNING");
+        assertThat(decision.actionCode()).isEqualTo("UPDATE_PROFILE");
+        assertThat(decision.riskLevel()).isEqualTo(com.example.ilinkbot.skill.api.RiskLevel.WRITE);
+        assertThat(decision.routeReasonCodes()).contains("HEALTH_PROFILE_STATEMENT");
+    }
+
+    @Test
+    void routesGenderOrAgeOnlyProfileStatement() {
+        assertThat(router.classify("我性别男，21岁").actionCode()).isEqualTo("UPDATE_PROFILE");
+        assertThat(router.classify("我今年21岁").actionCode()).isEqualTo("UPDATE_PROFILE");
+    }
+
+    @Test
+    void queryWithoutConcreteValuesIsNotForcedToUpdate() {
+        RouteDecision decision = router.classify("我的身高体重正常吗");
+        assertThat(decision.routeType()).isNotEqualTo(RouteType.SKILL);
     }
 
     @Test

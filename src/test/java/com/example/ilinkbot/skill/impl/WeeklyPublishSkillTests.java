@@ -41,7 +41,7 @@ class WeeklyPublishSkillTests {
     @Test
     void prepareSuccessRequiresConfirmationBeforePublish() {
         when(publishingService.prepare(eq("u1"), eq(3), eq(new BigDecimal("700")), eq("不吃辣"),
-                eq("2026-08-03"), eq("20:00"), eq(false))).thenReturn(previewResult());
+                eq("2026-08-03"), eq("20:00"), eq(false), eq(List.of()))).thenReturn(previewResult());
         SkillResult<?> prepared = skill.handle(context, session("PREPARE_WEEKLY_PLAN"),
                 new WeeklyPublishSkill.WeeklyParameters(3, new BigDecimal("700"), "不吃辣",
                         "2026-08-03", "20:00", false, null, null));
@@ -68,7 +68,7 @@ class WeeklyPublishSkillTests {
     @Test
     void missingRequiredFieldsAskForInput() {
         when(publishingService.prepare(eq("u1"), eq(null), eq(null), eq(null), eq(null), eq(null),
-                eq(false))).thenReturn(WeeklyWorkflowResult.failure("PREPARE",
+                eq(false), eq(List.of()))).thenReturn(WeeklyWorkflowResult.failure("PREPARE",
                         "MISSING_REQUIRED_FIELDS", "请补充人数、预算和周一日期（YYYY-MM-DD）",
                         List.of("peopleCount", "budget", "weekStart")));
         SkillResult<?> result = skill.handle(context, session("PREPARE_WEEKLY_PLAN"),
@@ -76,6 +76,21 @@ class WeeklyPublishSkillTests {
                         null, null));
         assertThat(result.status()).isEqualTo(SkillStatus.NEEDS_INPUT);
         verify(publishingService, never()).confirm(any(), any(), any(), any());
+    }
+
+    @Test
+    void spokenPantryFromUserTextIsPassedToGeneration() {
+        when(publishingService.prepare(eq("u1"), eq(3), eq(new BigDecimal("700")), eq("不吃辣"),
+                eq("2026-08-03"), eq("20:00"), eq(false),
+                eq(List.of("鸡胸肉", "西兰花")))).thenReturn(previewResult());
+        SkillSession session = session("PREPARE_WEEKLY_PLAN", Map.of(
+                "userText", "冰箱还有鸡胸肉、西兰花，帮我排一周菜单"));
+        SkillResult<?> prepared = skill.handle(context, session,
+                new WeeklyPublishSkill.WeeklyParameters(3, new BigDecimal("700"), "不吃辣",
+                        "2026-08-03", "20:00", false, null, null));
+        assertThat(prepared.status()).isEqualTo(SkillStatus.NEEDS_CONFIRMATION);
+        verify(publishingService).prepare("u1", 3, new BigDecimal("700"), "不吃辣",
+                "2026-08-03", "20:00", false, List.of("鸡胸肉", "西兰花"));
     }
 
     @Test
@@ -182,5 +197,11 @@ class WeeklyPublishSkillTests {
         Instant now = clock.now();
         return new SkillSession("s1", 1L, "conv1", "WEEKLY_PUBLISH", 1, action,
                 SkillSessionState.ACTIVE, Map.of(), List.of(), List.of(), null, "topic", Map.of(), List.of(), null, null, 1, now.plusSeconds(3600), now, now, 0);
+    }
+
+    private SkillSession session(String action, Map<String, Object> collected) {
+        Instant now = clock.now();
+        return new SkillSession("s1", 1L, "conv1", "WEEKLY_PUBLISH", 1, action,
+                SkillSessionState.ACTIVE, collected, List.of(), List.of(), null, "topic", Map.of(), List.of(), null, null, 1, now.plusSeconds(3600), now, now, 0);
     }
 }

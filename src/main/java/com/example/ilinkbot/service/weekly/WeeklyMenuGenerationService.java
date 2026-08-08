@@ -11,6 +11,8 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.model.ChatModel;
@@ -61,6 +63,30 @@ public class WeeklyMenuGenerationService {
                     weekStart, peopleCount, budget, dietaryRestrictions, pantry)).call().content();
             WeeklyMenuResponse response = parseResponse(raw);
             WeeklyMenuGenerationResult result = validateAndMap(response, weekStart);
+            if (result.success() && pantry != null && !pantry.isEmpty()) {
+                List<String> unused = unusedMajorPantryItems(pantry, result.days());
+                if (!unused.isEmpty()) {
+                    log.warn("流程=周计划 步骤=七天菜单未使用库存主料 未使用={} 进行最多一次库存强制修复",
+                            String.join("、", unused));
+                    try {
+                        String repairRaw = chatClient.prompt().user(promptWithPantryRepair(
+                                weekStart, peopleCount, budget, dietaryRestrictions, pantry, unused))
+                                .call().content();
+                        WeeklyMenuGenerationResult repaired = validateAndMap(parseResponse(repairRaw), weekStart);
+                        if (repaired.success()) {
+                            log.info("流程=周计划 步骤=库存强制修复成功 未使用={} 模型={}",
+                                    String.join("、", unused), modelName);
+                            result = repaired;
+                        } else {
+                            log.warn("流程=周计划 步骤=库存强制修复结果无效 错误码={}，保留第一次菜单",
+                                    repaired.errorCode());
+                        }
+                    } catch (RuntimeException repairException) {
+                        log.warn("流程=周计划 步骤=库存强制修复调用失败 causeType={} 原因={}，保留第一次菜单",
+                                rootCause(repairException).getClass().getSimpleName(), safeReason(repairException));
+                    }
+                }
+            }
             if (!result.success()) {
                 log.warn("流程=周计划 步骤=模型菜单结构无效 错误码={} 原因={}，改用本地降级菜单",
                         result.errorCode(), result.errorMessage());
@@ -150,7 +176,7 @@ public class WeeklyMenuGenerationService {
                 人数：%d
                 一周预算参考：%s 元
                 饮食限制：%s
-                已有食材：%s
+                已有食材（必须优先使用）：%s
 
                 必须返回如下结构的 JSON（只允许这一种结构，不要输出其它文字、不要使用 Markdown）：
                 {
@@ -178,9 +204,63 @@ public class WeeklyMenuGenerationService {
                 3. 每道菜的 ingredients 至少 2 项，quantity 必须是正数，unit 使用 克、毫升或个。
                 4. 预算只用于控制菜品档次，不计算价格、热量和营养，不输出采购清单。
                 5. 不要解释，不要调用工具，只返回上面结构的 JSON。
+                6. “已有食材”是硬约束：七天菜单必须优先使用库存食材，库存中的主要食材
+                   （如鸡胸肉、西兰花、白菜等）应至少出现在一道菜中，不得生成完全脱离库存的菜单；
+                   只有“无已知库存”时才完全自由设计。
                 """.formatted(weekStart, peopleCount, budget,
                 StringUtils.hasText(dietaryRestrictions) ? dietaryRestrictions : "无", pantryText,
                 weekStart, weekStart);
+    }
+
+    /** 库存主料：数量数值 >= 100 的库存项（如 1400g 鸡胸肉）；返回七天菜单中完全未使用的项。 */
+    private List<String> unusedMajorPantryItems(List<PantryItem> pantry, List<WeeklyDayPlan> days) {
+        List<String> usedIngredients = days.stream()
+                .flatMap(day -> day.menu().stream())
+                .flatMap(menu -> menu.getIngredients().stream())
+                .map(PlannedIngredient::name)
+                .filter(StringUtils::hasText)
+                .toList();
+        List<String> unused = new ArrayList<>();
+        for (PantryItem item : pantry) {
+            String name = item.getName();
+            if (!StringUtils.hasText(name) || !isMajorQuantity(item.getQuantity())) {
+                continue;
+            }
+            boolean found = usedIngredients.stream().anyMatch(ingredient ->
+                    ingredient.contains(name) || name.contains(ingredient));
+            if (!found) {
+                unused.add(name + " " + item.getQuantity());
+            }
+        }
+        return unused;
+    }
+
+    /** 数量字符串（如 "1400g"、"4个"）的数值部分 >= 100 视为库存主料。 */
+    private boolean isMajorQuantity(String quantity) {
+        if (!StringUtils.hasText(quantity)) {
+            return false;
+        }
+        String value = quantity.trim();
+        if (value.contains("份")) {
+            return true;
+        }
+        Matcher matcher = Pattern.compile("(\\d+(?:\\.\\d+)?)").matcher(value);
+        if (!matcher.find()) {
+            return false;
+        }
+        try {
+            return Double.parseDouble(matcher.group(1)) >= 100;
+        } catch (NumberFormatException exception) {
+            return false;
+        }
+    }
+
+    /** 带库存强制的修复提示：在基础提示词后追加一次修正说明，最多调用一次。 */
+    private String promptWithPantryRepair(LocalDate weekStart, int peopleCount, BigDecimal budget,
+            String dietaryRestrictions, List<PantryItem> pantry, List<String> unused) {
+        return prompt(weekStart, peopleCount, budget, dietaryRestrictions, pantry)
+                + "\n\n重要修正：上一次生成的七天菜单没有使用库存食材 " + String.join("、", unused)
+                + "。请重新设计，必须把这些库存食材安排进菜单（作为主料或配料），其余要求不变。";
     }
 
     private long elapsedMillis(long startedAt) {

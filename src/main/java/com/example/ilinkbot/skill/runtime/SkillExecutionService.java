@@ -34,10 +34,12 @@ import java.util.Optional;
 import java.util.TreeMap;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /** Skill 执行编排：会话推进、确认创建/消费、幂等领取与业务写入在同一事务边界内。 */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class SkillExecutionService {
@@ -152,6 +154,9 @@ public class SkillExecutionService {
             audit(context, runtime, decision, session, result, now, false, null);
             return result;
         } catch (IllegalArgumentException exception) {
+            log.warn("Skill execution failed invalidParameters traceId={} skill={} action={}",
+                    context.traceId(), decision.skillCode(), decision.actionCode());
+            log.debug("Skill execution invalid parameter detail", exception);
             SkillResult<?> failure = SkillResult.failure(decision.skillCode(), entry.skill().version(),
                     decision.actionCode(),
                     "操作没有完成，请稍后重试。",
@@ -159,6 +164,10 @@ public class SkillExecutionService {
             audit(context, runtime, decision, session, failure, now, false, null);
             return failure;
         } catch (RuntimeException exception) {
+            log.warn("Skill execution failed traceId={} skill={} action={} exceptionType={}",
+                    context.traceId(), decision.skillCode(), decision.actionCode(),
+                    exception.getClass().getSimpleName(), exception);
+            log.debug("Skill execution failure detail", exception);
             SkillResult<?> failure = SkillResult.failure(decision.skillCode(), entry.skill().version(),
                     decision.actionCode(),
                     "操作没有完成，请稍后重试。",
@@ -342,7 +351,11 @@ public class SkillExecutionService {
     }
 
     private String previewHash(Map<String, Object> previewData) {
-        return ConfirmationRuntime.sha256(toJson(previewData == null ? Map.of() : previewData));
+        // 先按 key 排序再哈希：预览 map 的键顺序不应影响校验，
+        // 否则会话经数据库往返（键序变化）后确认会误判为 PREVIEW_CHANGED。
+        Map<String, Object> canonical = previewData == null || previewData.isEmpty()
+                ? Map.of() : new TreeMap<>(previewData);
+        return ConfirmationRuntime.sha256(toJson(canonical));
     }
 
     private String toJson(Object value) {

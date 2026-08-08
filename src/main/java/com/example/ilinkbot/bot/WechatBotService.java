@@ -24,6 +24,9 @@ import jakarta.annotation.PostConstruct;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 import java.util.UUID;
 import lombok.extern.slf4j.Slf4j;
@@ -35,6 +38,8 @@ import org.springframework.util.StringUtils;
 @Slf4j
 @Service
 public class WechatBotService {
+
+    private static final long LOGIN_RETRY_INTERVAL_SECONDS = 30;
 
     private final ILinkClient client;
 
@@ -54,6 +59,13 @@ public class WechatBotService {
 
     @Value("${ilink.auto-start:true}")
     private boolean autoStart;
+
+    private final ScheduledExecutorService loginRetryExecutor = Executors.newSingleThreadScheduledExecutor(task -> {
+        Thread thread = new Thread(task, "wechat-login-retry");
+        thread.setDaemon(true);
+        return thread;
+    });
+    private volatile boolean loginQrObtained;
 
     @Autowired
     public WechatBotService(
@@ -116,22 +128,42 @@ public class WechatBotService {
             log.info("Wechat bot auto start is disabled");
             return;
         }
+        // 登录失败不再让整个应用退出：网络/DNS 瞬时故障时自动重试，避免一次抖动干掉机器人。
+        // 调度器全程保持运行：拿到二维码后每次 tick 只是空返回；登录中途失败时由
+        // markLoginFailed() 复位 loginQrObtained，下个 tick 会自动重新发起登录。
+        loginRetryExecutor.scheduleWithFixedDelay(
+                this::tryLogin, 0, LOGIN_RETRY_INTERVAL_SECONDS, TimeUnit.SECONDS);
+    }
 
-        log.info("Wechat bot starting");
-        loginQrBrowserService.beginLogin();
+    private void tryLogin() {
+        if (loginQrObtained) {
+            return;
+        }
         try {
+            log.info("Wechat bot starting");
+            loginQrBrowserService.beginLogin();
             String qrCode = client.executeLogin();
+            if (loginQrObtained) {
+                return;
+            }
             loginQrBrowserService.open(qrCode);
             log.info("Please scan WeChat login QR code\n{}", qrCode);
+            loginQrObtained = true;
         } catch (ILinkException e) {
             loginQrBrowserService.completeLogin("login-start-failed");
-            log.error("iLink login failed", e);
-            throw new BotException("iLink login failed", e);
+            log.error("iLink 登录失败，{} 秒后自动重试", LOGIN_RETRY_INTERVAL_SECONDS, e);
         } catch (RuntimeException e) {
             loginQrBrowserService.completeLogin("login-start-failed");
-            log.error("Wechat bot startup failed", e);
-            throw new BotException("Wechat bot startup failed", e);
+            log.error("微信登录启动失败，{} 秒后自动重试", LOGIN_RETRY_INTERVAL_SECONDS, e);
         }
+    }
+
+    /**
+     * 由 ILinkClient 的 onLoginFailure 回调调用：SDK 登录轮询失败（如 get_qrcode_status 超时）后，
+     * 复位二维码状态，让 30 秒重试调度在下个周期自动重新发起登录，而不是一直等到手动重启。
+     */
+    public void markLoginFailed() {
+        loginQrObtained = false;
     }
 
     public void handleMessages(List<WeixinMessage> messages) {
@@ -142,8 +174,11 @@ public class WechatBotService {
         messages.forEach(message -> {
             try {
                 handleIncomingMessage(message);
+            } catch (Exception exception) {
+                // 单条消息失败绝不能中断 iLink 轮询循环，否则机器人会“一直不回复”。
+                log.error("单条消息处理失败，已跳过以避免消息轮询中断", exception);
             } finally {
-                flushPendingWeeklyNotification(message.getFrom_user_id());
+                flushPendingWeeklyNotification(message == null ? null : message.getFrom_user_id());
             }
         });
     }

@@ -4,6 +4,8 @@ import com.example.ilinkbot.config.SkillRuntimeProperties;
 import com.example.ilinkbot.context.ClockProvider;
 import com.example.ilinkbot.context.RequestContext;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.SerializationFeature;
+import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
@@ -42,7 +44,11 @@ public final class SkillRuntimeTestSupport {
     }
 
     public static ObjectMapper mapper() {
-        return new ObjectMapper();
+        // 与生产 JacksonConfig 保持一致：支持 Java 8 时间类型，日期输出 ISO 字符串。
+        ObjectMapper mapper = new ObjectMapper();
+        mapper.registerModule(new JavaTimeModule());
+        mapper.disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
+        return mapper;
     }
 
     public static ClockProvider clock() {

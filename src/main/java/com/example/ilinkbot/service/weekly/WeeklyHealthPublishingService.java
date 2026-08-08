@@ -91,7 +91,7 @@ public class WeeklyHealthPublishingService {
     /** 生成七天菜单并保存待确认任务，不创建草稿也不发布。 */
     public WeeklyWorkflowResult prepare(String ilinkUserId, Integer peopleCount, BigDecimal budget,
             String dietaryRestrictions, String weekStart, String publishTime) {
-        return prepare(ilinkUserId, peopleCount, budget, dietaryRestrictions, weekStart, publishTime, false);
+        return prepare(ilinkUserId, peopleCount, budget, dietaryRestrictions, weekStart, publishTime, false, List.of());
     }
 
     /**
@@ -101,6 +101,20 @@ public class WeeklyHealthPublishingService {
      */
     public WeeklyWorkflowResult prepare(String ilinkUserId, Integer peopleCount, BigDecimal budget,
             String dietaryRestrictions, String weekStart, String publishTime, boolean forceRegenerate) {
+        return prepare(ilinkUserId, peopleCount, budget, dietaryRestrictions, weekStart, publishTime,
+                forceRegenerate, List.of());
+    }
+
+    /**
+     * Builds a new plan when the user explicitly asks to regenerate it. Normal
+     * requests remain idempotent for the same user and Monday, while regeneration
+     * receives a fresh key and cannot silently reuse an already scheduled plan.
+     * spokenPantryNames 来自用户原话（如“冰箱还有鸡胸肉”），只参与本次菜单规划，
+     * 不写入库存、不扣减库存。
+     */
+    public WeeklyWorkflowResult prepare(String ilinkUserId, Integer peopleCount, BigDecimal budget,
+            String dietaryRestrictions, String weekStart, String publishTime, boolean forceRegenerate,
+            List<String> spokenPantryNames) {
         long userId;
         try {
             userId = userResolver.requireDatabaseUserId(ilinkUserId);
@@ -144,7 +158,8 @@ public class WeeklyHealthPublishingService {
             uniqueKey = uniqueKey + "_retry_" + System.currentTimeMillis();
         }
 
-        List<PantryItem> pantry = pantry(userId);
+        List<PantryItem> pantry = new ArrayList<>(pantry(userId));
+        appendSpokenPantry(pantry, spokenPantryNames);
         WeeklyMenuGenerationResult generated = weeklyMenuGenerationService.generate(
                 start, peopleCount, budget, dietaryRestrictions, pantry);
         if (!generated.success()) {
@@ -537,6 +552,28 @@ public class WeeklyHealthPublishingService {
             result.setQuantity(item.quantity().stripTrailingZeros().toPlainString() + item.unit());
             return result;
         }).toList();
+    }
+
+    /** 把用户口述的“冰箱还有X”并入本次规划的可用食材，不落库；与已保存库存按名称去重。 */
+    private void appendSpokenPantry(List<PantryItem> pantry, List<String> spokenPantryNames) {
+        if (spokenPantryNames == null || spokenPantryNames.isEmpty()) {
+            return;
+        }
+        Set<String> existing = pantry.stream()
+                .map(PantryItem::getName)
+                .filter(StringUtils::hasText)
+                .collect(java.util.stream.Collectors.toSet());
+        for (String raw : spokenPantryNames) {
+            String name = raw == null ? "" : raw.trim();
+            if (!StringUtils.hasText(name) || existing.contains(name)) {
+                continue;
+            }
+            PantryItem item = new PantryItem();
+            item.setName(name);
+            item.setQuantity("1份");
+            pantry.add(item);
+            existing.add(name);
+        }
     }
 
     private String dietJson(List<WeeklyDayPlan> days, BigDecimal target) {

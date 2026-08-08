@@ -14,8 +14,11 @@ import com.example.ilinkbot.router.TextRouteResult;
 import com.example.ilinkbot.skill.runtime.SkillExecutionService;
 import com.example.ilinkbot.skill.runtime.SkillRegistry;
 import com.example.ilinkbot.skill.api.CancellableBusinessSkill;
+import com.example.ilinkbot.skill.api.RiskLevel;
 import com.example.ilinkbot.skill.api.SkillResult;
 import com.example.ilinkbot.skill.api.SkillStatus;
+import com.example.ilinkbot.skill.impl.WeeklyPublishSkill;
+import com.example.ilinkbot.skill.impl.WorkoutPlanningSkill;
 import com.example.ilinkbot.skill.runtime.session.SkillSession;
 import com.example.ilinkbot.skill.runtime.session.SkillSessionState;
 import com.example.ilinkbot.skill.runtime.session.SkillSessionStore;
@@ -27,11 +30,14 @@ import java.util.Optional;
 import java.util.Set;
 import java.time.Instant;
 import java.time.Duration;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.UnexpectedRollbackException;
 import org.springframework.util.StringUtils;
 
 /**
@@ -44,6 +50,8 @@ import org.springframework.util.StringUtils;
 public class SkillMessagePipeline {
 
     private static final Logger log = LoggerFactory.getLogger(SkillMessagePipeline.class);
+    private static final Pattern WHY_NOT_USED = Pattern.compile(
+            "(?:为什么|怎么|为何|为啥)(?:还是|一直|就是)?(?:没有|没|不)(?:用到|用上|有用)([^，。？?！!、\\s]{1,12})");
     private static final Set<String> CAPABILITY_SIGNALS = Set.of(
             "安排", "计划", "帮我", "预算", "目标", "训练", "健身", "跑步", "记录", "查看", "查询",
             "吃什么", "晚餐", "菜谱", "菜单", "冰箱", "库存", "档案", "体重", "身高", "热量", "采购",
@@ -158,6 +166,18 @@ public class SkillMessagePipeline {
             observation.finalRouteSource = "VAGUE";
             observation.responseStatus = "HANDLED";
             return vague;
+        }
+
+        // 周计划等待确认时，用户问“为什么没用到鸡胸肉”＝希望真实调整，不能只让模型空口解释。
+        if (active.isPresent() && WeeklyPublishSkill.CODE.equals(active.get().skillCode())
+                && active.get().currentState() == SkillSessionState.ACTIVE) {
+            Optional<RouteDecision> whyNotUsed = whyNotUsedAdjustment(active.get(), text);
+            if (whyNotUsed.isPresent()) {
+                observation.markRule("NEW_TOPIC", WeeklyPublishSkill.CODE,
+                        WeeklyPublishSkill.ACTION_ADJUST, RiskLevel.GENERATE.name());
+                observation.decision = whyNotUsed.get().toString();
+                return Optional.of(handleSkill(request, runtime, active, whyNotUsed.get(), text));
+            }
         }
 
         RouteDecision decision = ruleBasedSkillRouter.classify(text);
@@ -297,18 +317,23 @@ public class SkillMessagePipeline {
         if (session.missingFields().isEmpty()) {
             return Optional.empty();
         }
-        // 明显的新意图（规则命中）优先于字段补答，避免把“预算100”误当运动时长
-        if (ruleBasedSkillRouter.classify(text).routeType() != RouteType.NONE) {
-            return Optional.empty();
-        }
         ExpectedInputMatch match = expectedInputMatcher.match(text, session.expectedInputSchema());
         if (match.mismatch() || match.matched().isEmpty()) {
-            // 明显不符合字段类型 → 重新进入意图路由，不强制写入当前字段
+            return Optional.empty();
+        }
+        // 只有消息同时带明确的新话题动词、且规则路由指向不同 Skill/旧能力时，才放弃字段补答。
+        // 纯补答（“3个人，预算700，从2026-08-03开始”）可能被晚餐规则的“预算+人”命中，
+        // 不能让它把正在进行的周计划会话抢走。
+        RouteDecision ruleDecision = ruleBasedSkillRouter.classify(text);
+        if (ruleDecision.routeType() != RouteType.NONE
+                && !session.skillCode().equals(ruleDecision.skillCode())
+                && hasNewIntentVerb(text)) {
             return Optional.empty();
         }
         Map<String, Object> merged = new LinkedHashMap<>(session.collectedParameters());
         merged.putAll(match.matched());
-        merged.put("userText", text);
+        // 保留最初的请求原文（如“冰箱还有鸡胸肉”），补答消息只填字段，不覆盖原意图上下文。
+        merged.putIfAbsent("userText", text);
         SkillSession updated = session.withParameters(merged, match.stillMissing(), null, clockProvider.now());
         SkillSession stored = sessionStore.update(updated);
         RouteDecision decision = RouteDecision.skill(RelationType.FIELD_ANSWER, session.skillCode(),
@@ -316,6 +341,31 @@ public class SkillMessagePipeline {
                 skillRegistry.require(session.skillCode()).riskLevel(session.actionCode()), "FIELD_ANSWER");
         SkillResult<?> result = skillExecutionService.execute(request, runtime, stored, decision);
         return Optional.of(finish(request, runtime, stored, decision, result));
+    }
+
+    /** 明确的新话题动词；字段补答（人数/预算/日期）通常不含这些词。 */
+    private boolean hasNewIntentVerb(String text) {
+        if (!StringUtils.hasText(text)) {
+            return false;
+        }
+        String value = text.trim();
+        return containsAny(value, "帮我", "安排", "规划", "计划", "生成", "准备", "查看", "查询",
+                "查一下", "看下", "看看", "给我", "发", "写", "改", "调整", "换");
+    }
+
+    /** “为什么没用到X”在周计划待确认时转换为真实的 ADJUST 请求，避免模型虚构新菜单。 */
+    private Optional<RouteDecision> whyNotUsedAdjustment(SkillSession session, String text) {
+        if (!StringUtils.hasText(text)) {
+            return Optional.empty();
+        }
+        Matcher matcher = WHY_NOT_USED.matcher(text.trim());
+        if (!matcher.find() || !StringUtils.hasText(matcher.group(1))) {
+            return Optional.empty();
+        }
+        return Optional.of(RouteDecision.skill(RelationType.NEW_TOPIC, WeeklyPublishSkill.CODE,
+                WeeklyPublishSkill.ACTION_ADJUST,
+                Map.of("adjustmentRequest", "把" + matcher.group(1).trim() + "安排进菜单"),
+                85, RiskLevel.GENERATE, "WEEKLY_WHY_NOT_USED"));
     }
 
     private TextRouteResult handleSkill(
@@ -329,8 +379,20 @@ public class SkillMessagePipeline {
         SkillSession session;
         ConversationRuntimeContext nextRuntime = runtime;
         if (active.isPresent() && active.get().skillCode().equals(decision.skillCode())
-                && active.get().currentState() == SkillSessionState.ACTIVE) {
+                && shouldContinueSession(active.get(), decision)
+                && (active.get().currentState() == SkillSessionState.ACTIVE
+                    || active.get().currentState() == SkillSessionState.COMPLETED)) {
             session = active.get();
+            if (session.currentState() == SkillSessionState.COMPLETED) {
+                // 生成类步骤完成后状态为 COMPLETED，但“就用这个计划”等延续请求
+                // 需要复用同一会话和上一步缓存的计划候选，复位为 ACTIVE 继续推进。
+                session = session.withState(SkillSessionState.ACTIVE);
+            }
+            // 复用会话但动作变化（如 PREPARE→ADJUST）时必须同步 actionCode，
+            // 否则技能 handle 仍按旧动作分发，返回旧结果。
+            if (decision.actionCode() != null && !decision.actionCode().equals(session.actionCode())) {
+                session = session.withActionCode(decision.actionCode());
+            }
         } else {
             if (active.isPresent()) {
                 SkillSession paused = skillExecutionService.pause(request, active.get());
@@ -349,6 +411,24 @@ public class SkillMessagePipeline {
         }
         SkillResult<?> result = skillExecutionService.execute(request, nextRuntime, session, effective);
         return finish(request, nextRuntime, session, effective, result);
+    }
+
+    /**
+     * 只有“正在补字段”或“调整待确认周计划”才复用当前会话。
+     * 新主题请求（如换预算/换日期重新排一周）不得沿用旧会话的人数/周一日期等参数，
+     * 否则会出现“预算300却沿用旧会话3人+上上周一”的参数污染。
+     */
+    private boolean shouldContinueSession(SkillSession session, RouteDecision decision) {
+        if (session.missingFields() != null && !session.missingFields().isEmpty()) {
+            return true;
+        }
+        // 把刚生成的训练计划确认为今日目标时复用同一会话，以便读取上一步缓存的计划候选。
+        if (WorkoutPlanningSkill.CODE.equals(session.skillCode())
+                && WorkoutPlanningSkill.ACTION_SAVE_DAILY_PLAN.equals(decision.actionCode())) {
+            return true;
+        }
+        return WeeklyPublishSkill.CODE.equals(session.skillCode())
+                && WeeklyPublishSkill.ACTION_ADJUST.equals(decision.actionCode());
     }
 
     private RouteDecision withUserText(RouteDecision decision, String text) {
@@ -445,7 +525,17 @@ public class SkillMessagePipeline {
                     return TextRouteResult.handled("请确认与当前预览一致的操作（当前："
                             + active.get().actionCode() + "），模糊的“好/可以/行”不能确认高风险操作。");
                 }
-                SkillResult<?> result = skillExecutionService.confirmAndExecute(request, runtime, active.get());
+                SkillResult<?> result;
+                try {
+                    result = skillExecutionService.confirmAndExecute(request, runtime, active.get());
+                } catch (UnexpectedRollbackException exception) {
+                    // 嵌套事务把外层事务标记为 rollback-only 时，确认结果无法提交；
+                    // 不能让它把消息轮询也带崩，至少给用户一个明确回复。
+                    log.error("确认执行事务回滚 traceId={} skill={} exceptionType={}",
+                            request.traceId(), active.get().skillCode(),
+                            exception.getClass().getSimpleName());
+                    return TextRouteResult.handled("操作没有完成，请稍后重试。");
+                }
                 runtimeContextStore.save(runtime.withPendingConfirmationId(null));
                 return TextRouteResult.handled(replyText(result));
             }

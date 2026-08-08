@@ -22,7 +22,9 @@ import com.example.ilinkbot.model.recipe.PlannedIngredient;
 import com.example.ilinkbot.model.recipe.RecipePlanResult;
 import com.example.ilinkbot.model.recipe.UserRecipeRequest;
 import com.example.ilinkbot.service.exercise.UserHealthProfileService;
+import com.example.ilinkbot.service.grocery.GroceryPriceEstimator;
 import com.example.ilinkbot.service.grocery.GroceryService;
+import com.example.ilinkbot.service.grocery.LocalGroceryPriceCatalog;
 import com.example.ilinkbot.service.nutrition.NutritionService;
 import com.example.ilinkbot.service.pantry.PantryService;
 import com.example.ilinkbot.service.recipe.RecipeRequirementService;
@@ -145,12 +147,59 @@ class DinnerBudgetPlanningSkillTests {
         verify(recipeService, times(2)).generate(any(UserRecipeRequest.class), any(), any());
     }
 
+    @Test
+    void shoppingListDeductsMatchingPantryStockEndToEnd() {
+        when(pantryService.listByDatabaseUserId(1L)).thenReturn(PantryResult.list(List.of(
+                new PantryResult.PantryItem("鸡胸肉", new BigDecimal("500"), "g"),
+                new PantryResult.PantryItem("西兰花", new BigDecimal("300"), "g"),
+                new PantryResult.PantryItem("鸡蛋", new BigDecimal("6"), "个"),
+                new PantryResult.PantryItem("番茄", new BigDecimal("4"), "个"))));
+        when(recipeService.generate(any(UserRecipeRequest.class), any(), any()))
+                .thenReturn(threeDishPlan());
+        when(nutritionService.calculate(any())).thenReturn(NutritionResult.success(
+                BigDecimal.valueOf(960), BigDecimal.valueOf(38), BigDecimal.valueOf(11),
+                BigDecimal.valueOf(16), BigDecimal.valueOf(5), 3, List.of()));
+        GroceryService realGrocery = new GroceryService(
+                new LocalGroceryPriceCatalog(), mock(GroceryPriceEstimator.class));
+        DinnerBudgetPlanningSkill realSkill = new DinnerBudgetPlanningSkill(
+                profileService, pantryService, recipeService, requirementService,
+                nutritionService, realGrocery, new BudgetValidator());
+
+        SkillResult<?> result = realSkill.handle(context, session("PLAN_DINNER"),
+                new DinnerBudgetPlanningSkill.DinnerParameters(3, 100.0, null));
+        assertThat(result.status()).isEqualTo(SkillStatus.SUCCEEDED);
+        DinnerBudgetPlanningSkill.DinnerPlanResult planResult =
+                (DinnerBudgetPlanningSkill.DinnerPlanResult) result.structuredData();
+        assertThat(planResult.shopping().shoppingItems()).extracting("name")
+                .containsExactly("香菇");
+    }
+
     private RecipePlanResult plan(String name) {
         MenuItem item = new MenuItem();
         item.setName(name);
         item.setType("荤菜");
         item.setIngredients(List.of(new PlannedIngredient("鸡肉", BigDecimal.valueOf(200), "克")));
         return RecipePlanResult.success(List.of(item), List.of());
+    }
+
+    private RecipePlanResult threeDishPlan() {
+        return RecipePlanResult.success(List.of(
+                dish("番茄炒蛋", "荤菜", "鸡蛋", "150", "g", "番茄", "360", "g"),
+                dish("香菇滑鸡", "荤菜", "鸡胸肉", "360", "g", "香菇", "150", "g"),
+                dish("蒜蓉西兰花", "素菜", "西兰花", "180", "g")), List.of());
+    }
+
+    private MenuItem dish(String name, String type, String... ingredients) {
+        MenuItem item = new MenuItem();
+        item.setName(name);
+        item.setType(type);
+        List<PlannedIngredient> list = new java.util.ArrayList<>();
+        for (int index = 0; index < ingredients.length; index += 3) {
+            list.add(new PlannedIngredient(ingredients[index],
+                    new BigDecimal(ingredients[index + 1]), ingredients[index + 2]));
+        }
+        item.setIngredients(list);
+        return item;
     }
 
     private UserHealthProfileRecord profile() {

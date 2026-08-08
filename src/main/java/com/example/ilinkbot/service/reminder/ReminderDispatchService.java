@@ -28,11 +28,20 @@ public class ReminderDispatchService {
 
     public int dispatchDueReminders() {
         OffsetDateTime now = OffsetDateTime.now(ZONE);
-        List<ReminderRecord> reminders = reminderService.claimDueReminders(
-                now,
-                now.plus(properties.getProcessingTimeout()),
-                properties.getBatchSize()
-        );
+        List<ReminderRecord> reminders;
+        try {
+            reminders = reminderService.claimDueReminders(
+                    now,
+                    now.plus(properties.getProcessingTimeout()),
+                    properties.getBatchSize()
+            );
+        } catch (RuntimeException exception) {
+            // SQLite 写锁竞争（消息事务或长事务正在写库）时跳过本轮，
+            // 下一扫描周期会自动重试，避免把锁冲突升级成连接状态损坏。
+            log.warn("Reminder claim skipped due to database contention exceptionType={}",
+                    exception.getClass().getSimpleName());
+            return 0;
+        }
         for (ReminderRecord reminder : reminders) {
             dispatchOne(reminder);
         }

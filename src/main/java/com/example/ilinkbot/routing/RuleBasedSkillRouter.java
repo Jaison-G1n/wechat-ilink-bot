@@ -245,6 +245,14 @@ public class RuleBasedSkillRouter {
     }
 
     private RouteDecision workout(String text) {
+        // 把刚生成的计划确认为今日运动目标（写计划 + PLANNED 账，供日总结计算完成率）。
+        // 放在运动关键词门之前：“就用这个计划”本身不含“跑/练”等词，也必须能路由。
+        if (containsAny(text, "就用这个计划", "用这个计划", "采纳这个计划", "采用这个计划",
+                "确认这个计划", "确认计划", "保存这个计划", "把计划设为目标", "把这个计划设为目标",
+                "计划设为目标", "设定今日运动目标", "设置今日运动目标", "定为今日目标")) {
+            return RouteDecision.skill(RelationType.NEW_TOPIC, "WORKOUT_PLANNING", "SAVE_DAILY_PLAN",
+                    Map.of(), 85, RiskLevel.WRITE, "WORKOUT_SAVE_DAILY_PLAN");
+        }
         boolean workout = containsAny(text, "训练", "健身", "运动", "跑步", "慢跑", "跑", "骑行", "游泳", "锻炼");
         if (!workout) {
             return null;
@@ -296,7 +304,7 @@ public class RuleBasedSkillRouter {
     }
 
     private RouteDecision healthGoal(String text) {
-        boolean health = containsAny(text, "健康档案", "体重", "身高", "健康目标", "减脂", "增肌", "维持",
+        boolean health = containsAny(text, "健康档案", "体重", "身高", "年龄", "性别", "岁", "健康目标", "减脂", "增肌", "维持",
                 "基础代谢", "目标热量", "热量目标", "档案", "运动水平", "活动水平");
         if (!health) {
             return null;
@@ -313,11 +321,35 @@ public class RuleBasedSkillRouter {
             return RouteDecision.skill(RelationType.NEW_TOPIC, "HEALTH_GOAL_PLANNING", "UPDATE_PROFILE",
                     Map.of(), 85, RiskLevel.WRITE, "HEALTH_PROFILE_UPDATE");
         }
+        // 直接陈述身体信息（如“我身高175、体重70kg、男、21岁”）视为建档/更新：
+        // 避免规则不命中后交给意图模型导致路由不稳定，或回退旧 Agent 被模型编造成“已更新”但未落库。
+        if (containsProfileFields(text)) {
+            return RouteDecision.skill(RelationType.NEW_TOPIC, "HEALTH_GOAL_PLANNING", "UPDATE_PROFILE",
+                    Map.of(), 88, RiskLevel.WRITE, "HEALTH_PROFILE_STATEMENT");
+        }
         if (containsAny(text, "目标", "减脂", "增肌", "维持")) {
             return RouteDecision.skill(RelationType.NEW_TOPIC, "HEALTH_GOAL_PLANNING", "SET_GOAL",
                     Map.of(), 80, RiskLevel.WRITE, "HEALTH_SET_GOAL");
         }
         return null;
+    }
+
+    /** 是否包含可解析的身体档案字段（身高/体重/年龄/性别/岁）且带有具体值（数字或男/女）。 */
+    private boolean containsProfileFields(String text) {
+        boolean field = containsAny(text, "身高", "体重", "年龄", "性别", "岁");
+        if (!field) {
+            return false;
+        }
+        return hasDigit(text) || containsAny(text, "男", "女");
+    }
+
+    private boolean hasDigit(String text) {
+        for (int i = 0; i < text.length(); i++) {
+            if (Character.isDigit(text.charAt(i))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private boolean containsAny(String text, String... values) {

@@ -210,7 +210,12 @@ public class ExpectedInputMatcher {
             "WALKING", "走路",
             "CYCLING", "骑行",
             "SWIMMING", "游泳",
-            "STRENGTH", "力量");
+            "STRENGTH", "力量",
+            "SEDENTARY", "久坐",
+            "LIGHTLY_ACTIVE", "轻度",
+            "MODERATELY_ACTIVE", "中度",
+            "VERY_ACTIVE", "高度",
+            "EXTRA_ACTIVE", "额外");
 
     private Object entityId(String text) {
         String trimmed = text.trim();

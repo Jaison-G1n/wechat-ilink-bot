@@ -64,6 +64,13 @@ public record SkillSession(
                 updatedAt, version);
     }
 
+    public SkillSession withState(SkillSessionState state) {
+        return new SkillSession(sessionId, userId, conversationId, skillCode, skillVersion, actionCode,
+                state, collectedParameters, missingFields, expectedInputSchema, lastQuestion, topicSummary,
+                previewData, stepOutputs, confirmationId, idempotencyKey, dataVersion, expiresAt, createdAt,
+                updatedAt, version);
+    }
+
     public SkillSession withParameters(Map<String, Object> parameters, List<MissingField> fields,
             String question, Instant updatedAt) {
         return new SkillSession(sessionId, userId, conversationId, skillCode, skillVersion, actionCode,

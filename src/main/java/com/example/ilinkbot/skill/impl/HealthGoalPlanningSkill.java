@@ -38,7 +38,7 @@ public class HealthGoalPlanningSkill implements
 
     private static final Pattern WEIGHT = Pattern.compile("体重\\s*(\\d+(?:\\.\\d+)?)\\s*(kg|公斤|千克)?");
     private static final Pattern HEIGHT = Pattern.compile("身高\\s*(\\d+(?:\\.\\d+)?)\\s*(cm|厘米)?");
-    private static final Pattern AGE = Pattern.compile("年龄\\s*(\\d+)\\s*岁?");
+    private static final Pattern AGE = Pattern.compile("(?:年龄\\s*)?(\\d+)\\s*岁");
 
     private final UserHealthProfileService profileService;
     private final HealthEnergyCalculator calculator;
@@ -242,13 +242,14 @@ public class HealthGoalPlanningSkill implements
         if (record == null) {
             return map;
         }
-        map.put("gender", record.gender());
-        map.put("age", record.age());
-        map.put("heightCm", record.heightCm());
-        map.put("weightKg", record.weightKg());
-        map.put("activityLevel", record.activityLevel());
-        map.put("goal", record.goal());
-        map.put("dietaryRestrictions", record.dietaryRestrictions());
+        // 只保留非空字段：预览 map 后续会经过 Map.copyOf，null 值会直接 NPE。
+        putIfPresent(map, "gender", record.gender());
+        putIfPresent(map, "age", record.age());
+        putIfPresent(map, "heightCm", record.heightCm());
+        putIfPresent(map, "weightKg", record.weightKg());
+        putIfPresent(map, "activityLevel", record.activityLevel());
+        putIfPresent(map, "goal", record.goal());
+        putIfPresent(map, "dietaryRestrictions", record.dietaryRestrictions());
         return map;
     }
 

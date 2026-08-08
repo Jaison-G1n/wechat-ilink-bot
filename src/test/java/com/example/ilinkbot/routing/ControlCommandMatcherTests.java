@@ -17,6 +17,28 @@ class ControlCommandMatcherTests {
     }
 
     @Test
+    void explicitConfirmationInsideFrustratedSentenceIsStillDetected() {
+        ControlCommand command = matcher.match("你到底在干嘛啊，能不能修好啊确认记录运动");
+        assertThat(command.type()).isEqualTo(ControlCommandType.CONFIRM);
+        assertThat(command.actionKeyword()).contains("记录运动");
+    }
+
+    @Test
+    void nonConfirmQuestionsAreNotTreatedAsConfirmation() {
+        assertThat(matcher.match("请确认一下明天的安排").type()).isEqualTo(ControlCommandType.NONE);
+        assertThat(matcher.match("到底确认了没有").type()).isEqualTo(ControlCommandType.NONE);
+    }
+
+    @Test
+    void planAcceptanceIsNotConsumedAsPendingConfirmation() {
+        // “确认这个计划”是采纳刚生成计划的意图，交给规则路由走 SAVE_DAILY_PLAN，不能消费待确认操作。
+        assertThat(matcher.match("确认这个计划").type()).isEqualTo(ControlCommandType.NONE);
+        assertThat(matcher.match("确认计划").type()).isEqualTo(ControlCommandType.NONE);
+        // “确认发布计划”这类对发布操作的确认仍是显式确认。
+        assertThat(matcher.match("确认发布计划").type()).isEqualTo(ControlCommandType.CONFIRM);
+    }
+
+    @Test
     void vagueAffirmationIsNotAHighRiskConfirmation() {
         assertThat(matcher.match("好").type()).isEqualTo(ControlCommandType.NONE);
         assertThat(matcher.match("可以").type()).isEqualTo(ControlCommandType.NONE);

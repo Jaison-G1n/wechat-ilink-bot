@@ -2,8 +2,11 @@ package com.example.ilinkbot.routing;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -25,6 +28,7 @@ import com.example.ilinkbot.db.repository.skill.SkillConfirmationRepository;
 import com.example.ilinkbot.db.repository.skill.SkillExecutionAuditRepository;
 import com.example.ilinkbot.db.repository.skill.SkillIdempotencyRepository;
 import com.example.ilinkbot.db.repository.skill.SkillSessionRepository;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.example.ilinkbot.model.grocery.GroceryCostResult;
 import com.example.ilinkbot.model.grocery.ShoppingItem;
 import com.example.ilinkbot.model.grocery.ShoppingListResult;
@@ -34,6 +38,7 @@ import com.example.ilinkbot.model.recipe.MenuItem;
 import com.example.ilinkbot.model.recipe.PlannedIngredient;
 import com.example.ilinkbot.model.recipe.RecipePlanResult;
 import com.example.ilinkbot.model.recipe.UserRecipeRequest;
+import com.example.ilinkbot.model.weekly.WeeklyWorkflowResult;
 import com.example.ilinkbot.model.weather.WeatherRequest;
 import com.example.ilinkbot.model.weather.WeatherResult;
 import com.example.ilinkbot.model.exercise.ActivityEnergyResult;
@@ -58,6 +63,7 @@ import com.example.ilinkbot.service.pantry.PantryService;
 import com.example.ilinkbot.service.recipe.RecipeRequirementService;
 import com.example.ilinkbot.service.recipe.RecipeService;
 import com.example.ilinkbot.service.user.BotUserResolver;
+import com.example.ilinkbot.service.weekly.WeeklyHealthPublishingService;
 import com.example.ilinkbot.service.weather.WeatherService;
 import com.example.ilinkbot.skill.runtime.SkillExecutionService;
 import com.example.ilinkbot.skill.runtime.SkillRegistry;
@@ -68,6 +74,7 @@ import com.example.ilinkbot.skill.runtime.idempotency.IdempotencyRuntime;
 import com.example.ilinkbot.skill.impl.BudgetValidator;
 import com.example.ilinkbot.skill.impl.DinnerBudgetPlanningSkill;
 import com.example.ilinkbot.skill.impl.HealthGoalPlanningSkill;
+import com.example.ilinkbot.skill.impl.WeeklyPublishSkill;
 import com.example.ilinkbot.skill.impl.WorkoutPlanningSkill;
 import com.example.ilinkbot.skill.runtime.session.SkillSession;
 import com.example.ilinkbot.skill.runtime.session.SkillSessionState;
@@ -78,6 +85,7 @@ import java.math.BigDecimal;
 import java.nio.file.Path;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
@@ -103,6 +111,7 @@ class SkillPipelineIntegrationTests {
     private final HealthSafetyService safetyService = mock(HealthSafetyService.class);
     private final WeatherService weatherService = mock(WeatherService.class);
     private final DateService dateService = mock(DateService.class);
+    private final WeeklyHealthPublishingService weeklyPublishingService = mock(WeeklyHealthPublishingService.class);
     private final IntentModelClient intentModelClient = mock(IntentModelClient.class);
 
     private ClockProvider clock;
@@ -157,7 +166,8 @@ class SkillPipelineIntegrationTests {
         WorkoutPlanningSkill workoutSkill = new WorkoutPlanningSkill(
                 workoutPlanService, workoutPlanRepository, energyOutService, profileService,
                 activityRecordService, exerciseSummaryService, safetyService, clock);
-        SkillRegistry registry = new SkillRegistry(List.of(healthSkill, dinnerSkill, workoutSkill));
+        WeeklyPublishSkill weeklySkill = new WeeklyPublishSkill(weeklyPublishingService);
+        SkillRegistry registry = new SkillRegistry(List.of(healthSkill, dinnerSkill, workoutSkill, weeklySkill));
         SkillExecutionService execution = new SkillExecutionService(
                 registry, sessionStore, confirmationRuntime, idempotencyRuntime, auditRuntime,
                 clock, properties, SkillRuntimeTestSupport.mapper());
@@ -190,6 +200,93 @@ class SkillPipelineIntegrationTests {
         Optional<TextRouteResult> second = pipeline.route("u1", "30分钟", null, null);
         assertThat(second).isPresent();
         assertThat(second.get().reply()).contains("训练计划");
+        verify(intentModelClient, never()).classify(anyString(), any());
+    }
+
+    @Test
+    void weeklyFieldAnswerIsNotHijackedByDinnerRule() {
+        when(weeklyPublishingService.prepare(anyString(), isNull(), any(BigDecimal.class), isNull(),
+                isNull(), isNull(), eq(false), anyList()))
+                .thenReturn(WeeklyWorkflowResult.failure("PREPARE", "MISSING_REQUIRED_FIELDS",
+                        "缺少人数、预算或周一日期", List.of("peopleCount", "weekStart")));
+        Optional<TextRouteResult> first = pipeline.route("u1",
+                "下周要减脂，预算300，冰箱还有鸡胸肉，帮我排下周菜谱并按时发小红书", null, null);
+        assertThat(first).isPresent();
+        assertThat(first.get().reply()).contains("请补充人数、预算和周一日期");
+
+        when(weeklyPublishingService.prepare(anyString(), eq(3), any(BigDecimal.class), isNull(),
+                eq("2026-08-03"), isNull(), eq(false), eq(List.of("鸡胸肉"))))
+                .thenReturn(new WeeklyWorkflowResult(true, "PREPARE", "AWAITING_CONFIRMATION",
+                        11L, 22L, "2026-08-03", null,
+                        BigDecimal.valueOf(700), BigDecimal.valueOf(700), true, 7,
+                        List.of(new WeeklyWorkflowResult.WeeklyDaySummary(
+                                "2026-08-03", List.of("鸡胸肉炒时蔬"), null)),
+                        List.<Long>of(), List.<String>of(), null, null));
+
+        Optional<TextRouteResult> second = pipeline.route("u1", "3个人，预算700，从2026-08-03开始", null, null);
+        assertThat(second).isPresent();
+        assertThat(second.get().reply()).contains("七天菜单").doesNotContain("今晚菜单");
+        verify(weeklyPublishingService).prepare("u1", 3, new BigDecimal("700.0"), null,
+                "2026-08-03", null, false, List.of("鸡胸肉"));
+        verify(intentModelClient, never()).classify(anyString(), any());
+    }
+
+    @Test
+    void whyNotUsedQuestionAdjustsPendingWeeklyPlan() {
+        when(weeklyPublishingService.prepare(anyString(), eq(3), any(BigDecimal.class), isNull(),
+                eq("2026-08-03"), isNull(), eq(false), anyList()))
+                .thenReturn(new WeeklyWorkflowResult(true, "PREPARE", "AWAITING_CONFIRMATION",
+                        31L, 42L, "2026-08-03", null,
+                        BigDecimal.valueOf(700), BigDecimal.valueOf(700), true, 7,
+                        List.of(new WeeklyWorkflowResult.WeeklyDaySummary(
+                                "2026-08-03", List.of("红烧排骨"), null)),
+                        List.<Long>of(), List.<String>of(), null, null));
+        pipeline.route("u1", "帮我排一周菜单，3个人，预算700，从2026-08-03开始", null, null);
+
+        when(weeklyPublishingService.adjust(eq("u1"), isNull(), eq("把鸡胸肉安排进菜单")))
+                .thenReturn(new WeeklyWorkflowResult(true, "ADJUST", "AWAITING_CONFIRMATION",
+                        32L, 42L, "2026-08-03", null,
+                        BigDecimal.valueOf(700), BigDecimal.valueOf(700), true, 7,
+                        List.of(new WeeklyWorkflowResult.WeeklyDaySummary(
+                                "2026-08-03", List.of("香煎鸡胸肉"), null)),
+                        List.<Long>of(), List.<String>of(), null, null));
+
+        Optional<TextRouteResult> reply = pipeline.route("u1", "怎么还是没有用到鸡胸肉", null, null);
+        assertThat(reply).isPresent();
+        assertThat(reply.get().reply()).contains("香煎鸡胸肉");
+        verify(weeklyPublishingService).adjust("u1", null, "把鸡胸肉安排进菜单");
+        verify(intentModelClient, never()).classify(anyString(), any());
+    }
+
+    @Test
+    void newWeeklyRequestDoesNotReuseConfirmedSessionParameters() {
+        when(weeklyPublishingService.prepare(anyString(), eq(3), any(BigDecimal.class), isNull(),
+                eq("2026-08-03"), isNull(), eq(false), anyList()))
+                .thenReturn(new WeeklyWorkflowResult(true, "PREPARE", "AWAITING_CONFIRMATION",
+                        21L, 32L, "2026-08-03", null,
+                        BigDecimal.valueOf(700), BigDecimal.valueOf(700), true, 7,
+                        List.of(new WeeklyWorkflowResult.WeeklyDaySummary(
+                                "2026-08-03", List.of("番茄炒蛋"), null)),
+                        List.<Long>of(), List.<String>of(), null, null));
+        Optional<TextRouteResult> first = pipeline.route("u1",
+                "帮我排一周菜单，3个人，预算700，从2026-08-03开始", null, null);
+        assertThat(first).isPresent();
+        assertThat(first.get().reply()).contains("七天菜单");
+
+        when(weeklyPublishingService.prepare(anyString(), isNull(), any(BigDecimal.class), isNull(),
+                isNull(), isNull(), eq(false), anyList()))
+                .thenReturn(WeeklyWorkflowResult.failure("PREPARE", "MISSING_REQUIRED_FIELDS",
+                        "请补充人数、预算和周一日期", List.of("peopleCount", "weekStart")));
+
+        Optional<TextRouteResult> second = pipeline.route("u1",
+                "下周要减脂，预算300，帮我重新排一周菜单", null, null);
+        assertThat(second).isPresent();
+        assertThat(second.get().reply()).contains("请补充人数、预算和周一日期")
+                .doesNotContain("番茄炒蛋");
+        String conversationId = conversationIdResolver.resolve("WECHAT", "u1");
+        ConversationRuntimeContext runtime = runtimeRepository
+                .findByConversationAndUser(conversationId, 1L).orElseThrow();
+        assertThat(runtime.pausedSkillSessionIds()).hasSize(1);
         verify(intentModelClient, never()).classify(anyString(), any());
     }
 
@@ -307,6 +404,103 @@ class SkillPipelineIntegrationTests {
 
         pipeline.route("u1", "确认记录运动", null, null);
         verify(activityRecordService, times(1)).record(eq(1L), any(), eq(70.0));
+    }
+
+    @Test
+    void generatedPlanCanBeSetAsDailyGoalAndConfirmationSavesOnce() {
+        Optional<TextRouteResult> generated = pipeline.route("u1", "准备跑5公里，30分钟", null, null);
+        assertThat(generated).isPresent();
+        assertThat(generated.get().reply()).contains("已生成训练计划");
+
+        Optional<TextRouteResult> accepted = pipeline.route("u1", "就用这个计划", null, null);
+        assertThat(accepted).isPresent();
+        assertThat(accepted.get().reply()).contains("确认设置目标");
+
+        when(workoutPlanService.save(eq(1L), any(WorkoutPlan.class)))
+                .thenReturn(WorkoutPlan.success(10L, 300, 280, List.of(
+                        new WorkoutItem("RUNNING", "慢跑", 30, "MEDIUM", null, null, 280.0))));
+
+        Optional<TextRouteResult> confirmed = pipeline.route("u1", "确认设置目标", null, null);
+        assertThat(confirmed).isPresent();
+        assertThat(confirmed.get().reply()).contains("已设置今日运动目标");
+        verify(workoutPlanService, times(1)).save(eq(1L), any(WorkoutPlan.class));
+
+        // 重复确认幂等：不重复保存计划目标。
+        pipeline.route("u1", "确认设置目标", null, null);
+        verify(workoutPlanService, times(1)).save(eq(1L), any(WorkoutPlan.class));
+    }
+
+    @Test
+    void generatePlanAsksForActivityLevelAndAcceptsChineseAnswer() {
+        when(profileService.findByUserId(1L)).thenReturn(Optional.of(
+                new UserHealthProfileRecord(1L, 1L, 70.0, 175.0, 21, "MALE", null,
+                        "FAT_LOSS", null, OffsetDateTime.now(), OffsetDateTime.now())));
+
+        Optional<TextRouteResult> first = pipeline.route("u1", "准备跑5公里，30分钟", null, null);
+        assertThat(first).isPresent();
+        assertThat(first.get().reply()).contains("活动水平");
+
+        Optional<TextRouteResult> answered = pipeline.route("u1", "中度活动", null, null);
+        assertThat(answered).isPresent();
+        assertThat(answered.get().reply()).contains("已生成训练计划");
+        verify(workoutPlanService, times(1)).generate(any(WorkoutPlanRequest.class));
+    }
+
+    @Test
+    void healthProfileStatementRoutesByRuleAndConfirmationSurvivesPreviewKeyReorder() {
+        when(profileService.saveOrUpdate(eq(1L), eq(70.0), eq(175.0), eq(21), eq("MALE"),
+                eq("MODERATELY_ACTIVE"), eq("MAINTENANCE"), isNull()))
+                .thenReturn(new UserHealthProfileRecord(1L, 1L, 70.0, 175.0, 21, "MALE",
+                        "MODERATELY_ACTIVE", "MAINTENANCE", null,
+                        OffsetDateTime.now(), OffsetDateTime.now()));
+
+        Optional<TextRouteResult> preview = pipeline.route("u1", "我身高175，体重70kg，男，21岁", null, null);
+        assertThat(preview).isPresent();
+        assertThat(preview.get().reply()).contains("确认更新档案");
+
+        // 模拟旧版存库把 preview_data 键序重排为字母序：确认哈希必须与键序无关。
+        String conversationId = conversationIdResolver.resolve("WECHAT", "u1");
+        ConversationRuntimeContext runtime = runtimeRepository
+                .findByConversationAndUser(conversationId, 1L).orElseThrow();
+        // 模拟旧版存库把 preview_data 键序重排：解析后按 TreeMap 写回。
+        var jdbc = new org.springframework.jdbc.core.JdbcTemplate(dataSource);
+        String previewJson = jdbc.queryForObject(
+                "SELECT preview_data FROM skill_session WHERE session_id=?",
+                String.class, runtime.activeSkillSessionId());
+        ObjectMapper reorderMapper = new ObjectMapper();
+        try {
+            java.util.Map<String, Object> parsed = reorderMapper.readValue(previewJson,
+                    new com.fasterxml.jackson.core.type.TypeReference<java.util.Map<String, Object>>() { });
+            jdbc.update("UPDATE skill_session SET preview_data=? WHERE session_id=?",
+                    reorderMapper.writeValueAsString(new java.util.TreeMap<>(parsed)),
+                    runtime.activeSkillSessionId());
+        } catch (com.fasterxml.jackson.core.JsonProcessingException exception) {
+            throw new IllegalStateException("重排 preview_data 失败", exception);
+        }
+
+        Optional<TextRouteResult> confirmed = pipeline.route("u1", "确认更新档案", null, null);
+        assertThat(confirmed).isPresent();
+        assertThat(confirmed.get().reply()).contains("健康档案已更新");
+        verify(profileService, times(1)).saveOrUpdate(eq(1L), eq(70.0), eq(175.0), eq(21), eq("MALE"),
+                eq("MODERATELY_ACTIVE"), eq("MAINTENANCE"), isNull());
+        // 建档陈述句必须由规则确定性路由，不依赖意图模型（避免模型歧义导致路由不稳定）。
+        verify(intentModelClient, never()).classify(anyString(), anyList());
+    }
+
+    @Test
+    void workoutConfirmWithoutHealthProfileReturnsClearFailure() {
+        when(profileService.getWeightKg(1L)).thenThrow(new IllegalStateException("weight unavailable"));
+
+        Optional<TextRouteResult> first = pipeline.route("u1", "我刚跑完5公里", null, null);
+        assertThat(first).isPresent();
+        Optional<TextRouteResult> detail = pipeline.route("u1", "跑步30分钟", null, null);
+        assertThat(detail).isPresent();
+        assertThat(detail.get().reply()).contains("确认记录运动");
+
+        Optional<TextRouteResult> confirmed = pipeline.route("u1", "确认记录运动", null, null);
+        assertThat(confirmed).isPresent();
+        assertThat(confirmed.get().reply()).contains("体重");
+        verify(activityRecordService, never()).record(any(Long.class), any(), any(Double.class));
     }
 
     @Test

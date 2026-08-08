@@ -97,6 +97,28 @@ class RecipeServiceLocalCatalogTests {
         verifyNoInteractions(chatModel);
     }
 
+    @Test
+    void prefersMeatDishesThatUseStockedChickenBreast() {
+        DataSource dataSource = new DriverManagerDataSource(
+                "jdbc:sqlite:" + tempDir.resolve("chicken-pantry.sqlite").toAbsolutePath());
+        Flyway.configure().dataSource(dataSource).locations("classpath:db/migration").load().migrate();
+        ChatModel chatModel = mock(ChatModel.class);
+        RecipeService service = new RecipeService(chatModel,
+                new RecipeTemplateRepository(new JdbcTemplate(dataSource)));
+        UserRecipeRequest request = new UserRecipeRequest();
+        request.setPeopleCount(3);
+        request.setBudget(100.0);
+        request.setDishRequirement("两荤一素");
+
+        var result = service.generate(request,
+                List.of(pantry("鸡胸肉"), pantry("西兰花"), pantry("鸡蛋"), pantry("番茄")), null);
+
+        assertThat(result.success()).isTrue();
+        assertThat(result.menu()).extracting("name")
+                .containsExactly("番茄炒蛋", "香菇滑鸡", "蒜蓉西兰花");
+        verifyNoInteractions(chatModel);
+    }
+
     private PantryItem pantry(String name) {
         PantryItem item = new PantryItem();
         item.setName(name);

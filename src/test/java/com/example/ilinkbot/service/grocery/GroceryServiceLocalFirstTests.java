@@ -81,4 +81,40 @@ class GroceryServiceLocalFirstTests {
         assertThat(shopping.shoppingItems()).isEmpty();
         assertThat(shopping.warnings()).anyMatch(value -> value.contains("基础调味品"));
     }
+
+    @Test
+    void treatsIncompatibleUnitStockAsAlreadyAvailableInsteadOfBuyingAgain() {
+        GroceryPriceEstimator estimator = mock(GroceryPriceEstimator.class);
+        GroceryService service = new GroceryService(new LocalGroceryPriceCatalog(), estimator);
+
+        var shopping = service.generateShoppingList(List.of(
+                new Ingredient("鸡蛋", new BigDecimal("150"), "g"),
+                new Ingredient("番茄", new BigDecimal("360"), "g"),
+                new Ingredient("香菇", new BigDecimal("150"), "g"),
+                new Ingredient("西兰花", new BigDecimal("180"), "g")
+        ), List.of(
+                new Ingredient("鸡蛋", new BigDecimal("6"), "个"),
+                new Ingredient("番茄", new BigDecimal("4"), "个"),
+                new Ingredient("西兰花", new BigDecimal("300"), "g")));
+
+        assertThat(shopping.success()).isTrue();
+        assertThat(shopping.shoppingItems()).extracting("name").containsExactly("香菇");
+        assertThat(shopping.shoppingItems()).singleElement().satisfies(item ->
+                assertThat(item.quantity()).isEqualByComparingTo("150"));
+        assertThat(shopping.warnings()).anyMatch(value -> value.contains("库存已有鸡蛋"));
+        assertThat(shopping.warnings()).anyMatch(value -> value.contains("库存已有番茄"));
+    }
+
+    @Test
+    void deductsStockAcrossIngredientNameVariants() {
+        GroceryPriceEstimator estimator = mock(GroceryPriceEstimator.class);
+        GroceryService service = new GroceryService(new LocalGroceryPriceCatalog(), estimator);
+
+        var shopping = service.generateShoppingList(
+                List.of(new Ingredient("西蓝花", new BigDecimal("180"), "克")),
+                List.of(new Ingredient("西兰花", new BigDecimal("300"), "g")));
+
+        assertThat(shopping.success()).isTrue();
+        assertThat(shopping.shoppingItems()).isEmpty();
+    }
 }

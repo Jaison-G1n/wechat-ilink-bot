@@ -30,6 +30,7 @@ import com.example.ilinkbot.skill.api.SkillMetadata;
 import com.example.ilinkbot.skill.api.SkillParameterCodec;
 import com.example.ilinkbot.skill.api.SkillResult;
 import com.example.ilinkbot.skill.runtime.session.SkillSession;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -48,9 +49,12 @@ public class WorkoutPlanningSkill implements
         SkillInputSchemaProvider {
 
     public static final String CODE = "WORKOUT_PLANNING";
+    public static final String ACTION_SAVE_DAILY_PLAN = "SAVE_DAILY_PLAN";
     private static final int VERSION = 1;
+    private static final String DEFAULT_INTENSITY = "MODERATE";
     private static final Pattern MINUTES = Pattern.compile("(\\d+)\\s*分钟");
     private static final Pattern DISTANCE = Pattern.compile("(\\d+(?:\\.\\d+)?)\\s*公里");
+    private static final ObjectMapper STEP_MAPPER = new ObjectMapper();
 
     private final WorkoutPlanService workoutPlanService;
     private final WorkoutPlanRepository workoutPlanRepository;
@@ -81,7 +85,11 @@ public class WorkoutPlanningSkill implements
         this.clockProvider = clockProvider;
     }
 
-    public record WorkoutParameters(String type, Integer durationMinutes, Double distanceKm, String intensity) {
+    public record WorkoutParameters(String type, Integer durationMinutes, Double distanceKm, String intensity,
+                                    String activityLevel) {
+        public WorkoutParameters(String type, Integer durationMinutes, Double distanceKm, String intensity) {
+            this(type, durationMinutes, distanceKm, intensity, null);
+        }
     }
 
     @Override
@@ -99,6 +107,7 @@ public class WorkoutPlanningSkill implements
         return new SkillMetadata(CODE, "运动规划", "生成/查看运动计划，记录实际运动，查看运动总结",
                 Map.of(
                         "GENERATE_PLAN", RiskLevel.GENERATE,
+                        "SAVE_DAILY_PLAN", RiskLevel.WRITE,
                         "VIEW_PLAN", RiskLevel.READ,
                         "RECORD_COMPLETION", RiskLevel.WRITE,
                         "VIEW_SUMMARY", RiskLevel.READ));
@@ -108,6 +117,7 @@ public class WorkoutPlanningSkill implements
     public SkillResult<Object> handle(RequestContext context, SkillSession session, WorkoutParameters parameters) {
         return switch (session.actionCode()) {
             case "GENERATE_PLAN" -> generatePlan(context, session, parameters);
+            case ACTION_SAVE_DAILY_PLAN -> saveDailyPlan(context, session);
             case "VIEW_PLAN" -> viewPlan(context, session);
             case "RECORD_COMPLETION" -> recordCompletion(context, session, parameters);
             case "VIEW_SUMMARY" -> viewSummary(context, session);
@@ -119,19 +129,24 @@ public class WorkoutPlanningSkill implements
     @Override
     public SkillResult<Object> executeConfirmed(RequestContext context, SkillSession session,
             WorkoutParameters parameters) {
+        if (ACTION_SAVE_DAILY_PLAN.equals(session.actionCode())) {
+            return executeSaveDailyPlan(context, session);
+        }
         long userId = context.resolvedDatabaseUserId();
         double weightKg;
         try {
             weightKg = profileService.getWeightKg(userId);
         } catch (RuntimeException exception) {
-            return SkillResult.failure(CODE, VERSION, session.actionCode(), "HEALTH_PROFILE_REQUIRED",
+            return SkillResult.failure(CODE, VERSION, session.actionCode(),
+                    "记录运动前需要健康档案中的体重信息，请先设置健康档案（例如：体重70kg）。",
+                    "HEALTH_PROFILE_REQUIRED",
                     "记录运动前需要健康档案中的体重信息。", context.traceId());
         }
         RecordActivityRequest request = new RecordActivityRequest();
         request.setType(parameters.type());
         request.setDurationMinutes(parameters.durationMinutes());
         request.setDistanceKm(parameters.distanceKm());
-        request.setIntensity(parameters.intensity());
+        request.setIntensity(effectiveIntensity(parameters));
         ActivityEnergyResult result = activityRecordService.record(userId, request, weightKg);
         if (!result.success()) {
             return SkillResult.failure(CODE, VERSION, session.actionCode(), result.errorCode(),
@@ -141,6 +156,92 @@ public class WorkoutPlanningSkill implements
                 + (result.distanceKm() != null ? "，约 " + result.distanceKm() + " 公里" : "")
                 + "，预计消耗约 " + result.activityCalories() + " kcal。";
         return SkillResult.success(CODE, VERSION, session.actionCode(), result, message, context.traceId());
+    }
+
+    private String activityFromText(String text) {
+        if (text == null) {
+            return null;
+        }
+        if (text.contains("久坐")) {
+            return "SEDENTARY";
+        }
+        if (text.contains("轻度")) {
+            return "LIGHTLY_ACTIVE";
+        }
+        if (text.contains("中度")) {
+            return "MODERATELY_ACTIVE";
+        }
+        if (text.contains("高度") || text.contains("非常活跃")) {
+            return "VERY_ACTIVE";
+        }
+        if (text.contains("额外")) {
+            return "EXTRA_ACTIVE";
+        }
+        return null;
+    }
+
+    /** 把刚生成的计划候选确认为今日运动目标（写计划 + PLANNED 账，不写实际运动记录）。 */
+    private SkillResult<Object> saveDailyPlan(RequestContext context, SkillSession session) {
+        Optional<WorkoutPlan> candidate = latestGeneratedPlan(session);
+        if (candidate.isEmpty()) {
+            return SkillResult.failure(CODE, VERSION, session.actionCode(),
+                    "请先生成运动计划（例如：准备跑5公里，30分钟），再把它设为目标。",
+                    "NO_PLAN_CANDIDATE", "no generated plan candidate", context.traceId());
+        }
+        WorkoutPlan plan = candidate.get();
+        String summary = "将把今日运动目标设为：计划消耗约 " + plan.totalEstimatedCalories() + " kcal"
+                + "（" + plan.workouts().size() + " 项训练，不会写入实际运动记录）。";
+        Map<String, Object> after = new LinkedHashMap<>();
+        if (plan.planId() != null) {
+            after.put("planId", plan.planId());
+        }
+        after.put("totalEstimatedCalories", plan.totalEstimatedCalories());
+        ActionPreview preview = new ActionPreview(session.actionCode(), summary, Map.of(),
+                after);
+        return SkillResult.needsConfirmation(CODE, VERSION, session.actionCode(), preview, null,
+                summary + " 请明确回复“确认设置目标”。", context.traceId());
+    }
+
+    private SkillResult<Object> executeSaveDailyPlan(RequestContext context, SkillSession session) {
+        Optional<WorkoutPlan> candidate = latestGeneratedPlan(session);
+        if (candidate.isEmpty()) {
+            return SkillResult.failure(CODE, VERSION, session.actionCode(),
+                    "计划候选已失效，请先生成运动计划。",
+                    "NO_PLAN_CANDIDATE", "no generated plan candidate", context.traceId());
+        }
+        long userId = context.resolvedDatabaseUserId();
+        String today = LocalDate.now(clockProvider.clock()).toString();
+        Optional<WorkoutPlanRecord> existing = workoutPlanRepository.findLatestByUserIdAndDate(userId, today);
+        if (existing.isPresent()) {
+            return SkillResult.failure(CODE, VERSION, session.actionCode(),
+                    "今日已设置运动计划目标（计划消耗约 " + existing.get().totalTargetCalories() + " kcal），不会重复叠加。",
+                    "PLAN_ALREADY_SET", "daily plan already set", context.traceId());
+        }
+        WorkoutPlan saved = workoutPlanService.save(userId, candidate.get());
+        if (!saved.success()) {
+            return SkillResult.failure(CODE, VERSION, session.actionCode(),
+                    "运动计划保存失败，请稍后重试。",
+                    saved.errorCode(), saved.errorMessage() == null ? "plan save failed" : saved.errorMessage(),
+                    context.traceId());
+        }
+        String message = "已设置今日运动目标：计划消耗约 " + saved.totalEstimatedCalories() + " kcal。"
+                + "完成实际运动后，可用“查看我的运动记录”查看完成率。";
+        return SkillResult.success(CODE, VERSION, session.actionCode(), saved, message, context.traceId());
+    }
+
+    private Optional<WorkoutPlan> latestGeneratedPlan(SkillSession session) {
+        for (int i = session.stepOutputs().size() - 1; i >= 0; i--) {
+            Map<String, Object> output = session.stepOutputs().get(i);
+            if (!"GENERATE_PLAN".equals(output.get("actionCode")) || output.get("data") == null) {
+                continue;
+            }
+            try {
+                return Optional.of(STEP_MAPPER.convertValue(output.get("data"), WorkoutPlan.class));
+            } catch (IllegalArgumentException exception) {
+                return Optional.empty();
+            }
+        }
+        return Optional.empty();
     }
 
     @Override
@@ -181,14 +282,19 @@ public class WorkoutPlanningSkill implements
         } else if (intensity == null && text.contains("中等强度")) {
             intensity = "MODERATE";
         }
-        return new WorkoutParameters(type, minutes, distance, intensity);
+        String activityLevel = coalesce(string(source.get("activityLevel")), activityFromText(text));
+        return new WorkoutParameters(type, minutes, distance, intensity, activityLevel);
     }
 
     @Override
     public List<ExpectedInputSchema> expectedInputs(String actionCode) {
         if ("GENERATE_PLAN".equals(actionCode)) {
-            return List.of(new ExpectedInputSchema("durationMinutes", FieldType.INTEGER, true, null, null,
-                    List.of(), "计划运动多长时间？例如：30分钟。"));
+            return List.of(
+                    new ExpectedInputSchema("durationMinutes", FieldType.INTEGER, true, null, null,
+                            List.of(), "计划运动多长时间？例如：30分钟。"),
+                    new ExpectedInputSchema("activityLevel", FieldType.ENUM, false, null, null,
+                            List.of("SEDENTARY", "LIGHTLY_ACTIVE", "MODERATELY_ACTIVE", "VERY_ACTIVE", "EXTRA_ACTIVE"),
+                            "你的活动水平是？久坐 / 轻度 / 中度 / 高度 / 额外活动"));
         }
         if ("RECORD_COMPLETION".equals(actionCode)) {
             return List.of(
@@ -212,12 +318,27 @@ public class WorkoutPlanningSkill implements
         }
         long userId = context.resolvedDatabaseUserId();
         Optional<UserHealthProfileRecord> profile = profileService.findByUserId(userId);
-        if (profile.isEmpty() || profile.get().weightKg() == null || profile.get().goal() == null) {
+        if (profile.isEmpty()) {
             return SkillResult.needsInput(CODE, VERSION, session.actionCode(),
                     List.of(new MissingField("healthProfile", "缺少健康档案")),
-                    "生成运动计划需要健康档案中的体重和目标，请先补充。", context.traceId());
+                    "生成运动计划需要健康档案，请先提供身高、体重、年龄、性别和目标。", context.traceId());
         }
         UserHealthProfileRecord record = profile.get();
+        if (record.weightKg() == null || record.goal() == null || record.gender() == null
+                || record.age() == null || record.heightCm() == null) {
+            return SkillResult.needsInput(CODE, VERSION, session.actionCode(),
+                    List.of(new MissingField("healthProfile", "健康档案不完整")),
+                    "生成运动计划需要完整的健康档案（性别、年龄、身高、体重、目标），请先补充。", context.traceId());
+        }
+        String activityLevel = parameters.activityLevel() != null
+                ? canonicalActivity(parameters.activityLevel())
+                : canonicalActivity(record.activityLevel());
+        if (activityLevel == null) {
+            return SkillResult.needsInput(CODE, VERSION, session.actionCode(),
+                    List.of(new MissingField("activityLevel", "缺少活动水平")),
+                    "生成运动计划还需要你的活动水平（久坐 / 轻度 / 中度 / 高度 / 额外活动），请补充，例如：中度活动。",
+                    context.traceId());
+        }
         if (safetyService.shouldBlockWorkout(parameters.type())) {
             return SkillResult.failure(CODE, VERSION, session.actionCode(), "HEALTH_SAFETY_BLOCKED",
                     "检测到当前第一人称健康风险症状，请停止运动并寻求专业帮助。", context.traceId());
@@ -227,12 +348,14 @@ public class WorkoutPlanningSkill implements
         status.setSex(record.gender());
         status.setHeightCm(record.heightCm());
         status.setWeightKg(record.weightKg());
-        status.setActivityLevel(canonicalActivity(record.activityLevel()));
+        status.setActivityLevel(activityLevel);
         status.setGoal(canonicalGoal(record.goal()));
         EnergyOutResult energy = energyOutService.calculate(status, parameters.durationMinutes());
         if (!energy.success()) {
-            return SkillResult.failure(CODE, VERSION, session.actionCode(), energy.errorCode(),
-                    energy.errorMessage(), context.traceId());
+            return SkillResult.failure(CODE, VERSION, session.actionCode(),
+                    "运动计划生成失败，请稍后重试。",
+                    energy.errorCode(), energy.errorMessage() == null ? "plan generation failed" : energy.errorMessage(),
+                    context.traceId());
         }
         WorkoutPlanRequest request = new WorkoutPlanRequest();
         request.setTargetCalories(energy.plannedExerciseCalories());
@@ -274,11 +397,24 @@ public class WorkoutPlanningSkill implements
         }
         String summary = "将记录本次运动：" + parameters.type() + " " + parameters.durationMinutes() + " 分钟"
                 + (parameters.distanceKm() != null ? "，约 " + parameters.distanceKm() + " 公里" : "")
-                + (parameters.intensity() != null ? "，强度 " + parameters.intensity() : "") + "。";
+                + "，强度 " + intensityLabel(parameters) + "。";
         ActionPreview preview = new ActionPreview(session.actionCode(), summary, Map.of(),
-                Map.of("type", parameters.type(), "durationMinutes", parameters.durationMinutes()));
+                Map.of("type", parameters.type(), "durationMinutes", parameters.durationMinutes(),
+                        "intensity", effectiveIntensity(parameters)));
         return SkillResult.needsConfirmation(CODE, VERSION, session.actionCode(), preview, null,
                 summary + " 请明确回复“确认记录运动”。", context.traceId());
+    }
+
+    /** 用户未说明强度时按中等强度估算，避免确认执行阶段因缺 intensity 失败。 */
+    private String effectiveIntensity(WorkoutParameters parameters) {
+        if (parameters.intensity() != null && !parameters.intensity().isBlank()) {
+            return parameters.intensity();
+        }
+        return DEFAULT_INTENSITY;
+    }
+
+    private String intensityLabel(WorkoutParameters parameters) {
+        return parameters.intensity() != null ? parameters.intensity() : "中等强度（未说明，按默认估算）";
     }
 
     private SkillResult<Object> viewSummary(RequestContext context, SkillSession session) {
@@ -289,9 +425,16 @@ public class WorkoutPlanningSkill implements
             return SkillResult.failure(CODE, VERSION, session.actionCode(), summary.errorCode(),
                     summary.errorMessage() == null ? "运动总结查询失败" : summary.errorMessage(), context.traceId());
         }
-        String message = "今日运动总结：计划消耗 " + summary.plannedCalories() + " kcal，实际消耗 "
-                + summary.actualCalories() + " kcal，完成率 " + Math.round(summary.completionRate()) + "%"
-                + (StringUtils.hasText(summary.message()) ? "。" + summary.message() : "。");
+        String message;
+        if (summary.completionRate() == null) {
+            // 今日未设置计划目标：不展示误导性的 0% 完成率。
+            message = "今日运动总结：实际消耗 " + summary.actualCalories() + " kcal。"
+                    + (StringUtils.hasText(summary.message()) ? summary.message() : "");
+        } else {
+            message = "今日运动总结：计划消耗 " + summary.plannedCalories() + " kcal，实际消耗 "
+                    + summary.actualCalories() + " kcal，完成率 " + Math.round(summary.completionRate()) + "%"
+                    + (StringUtils.hasText(summary.message()) ? "。" + summary.message() : "。");
+        }
         return SkillResult.success(CODE, VERSION, session.actionCode(), summary, message, context.traceId());
     }
 
@@ -353,5 +496,9 @@ public class WorkoutPlanningSkill implements
         }
         String text = value.toString().trim();
         return StringUtils.hasText(text) ? text.toUpperCase(java.util.Locale.ROOT) : null;
+    }
+
+    private <T> T coalesce(T primary, T fallback) {
+        return primary != null ? primary : fallback;
     }
 }

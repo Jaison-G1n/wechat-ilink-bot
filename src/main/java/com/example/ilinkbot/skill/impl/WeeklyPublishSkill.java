@@ -45,6 +45,8 @@ public class WeeklyPublishSkill implements
     private static final Pattern BUDGET = Pattern.compile("预算\\s*(\\d+(?:\\.\\d+)?)\\s*(?:元|块)?");
     private static final Pattern WEEK_START = Pattern.compile("(\\d{4}-\\d{2}-\\d{2})");
     private static final Pattern PUBLISH_TIME = Pattern.compile("(\\d{1,2}[:：]\\d{2})");
+    private static final Pattern SPOKEN_PANTRY = Pattern.compile(
+            "(?:冰箱|冰柜|家里|厨房)(?:里|中)?(?:还有|有|剩|只剩|只有|剩下)([^，。；\\s]+(?:、[^，。；\\s]+)*)");
     private static final Pattern DIET_PREFERENCES = Pattern.compile(
             "不喜欢?吃[^，。；\\s、]{1,12}"
                     + "|喜欢?吃辣"
@@ -199,8 +201,26 @@ public class WeeklyPublishSkill implements
                 parameters.dietaryRestrictions(),
                 parameters.weekStart(),
                 parameters.publishTime(),
-                Boolean.TRUE.equals(parameters.forceRegenerate()));
+                Boolean.TRUE.equals(parameters.forceRegenerate()),
+                spokenPantryFrom(session));
         return afterPrepare(context, session, result);
+    }
+
+    /** 解析用户原话里的“冰箱还有鸡胸肉、西兰花”，只参与本次规划，不写入库存。 */
+    private List<String> spokenPantryFrom(SkillSession session) {
+        Object userText = session == null || session.collectedParameters() == null
+                ? null : session.collectedParameters().get("userText");
+        if (userText == null) {
+            return List.of();
+        }
+        Matcher matcher = SPOKEN_PANTRY.matcher(userText.toString());
+        if (!matcher.find()) {
+            return List.of();
+        }
+        return java.util.Arrays.stream(matcher.group(1).split("[、，,]"))
+                .map(String::trim)
+                .filter(StringUtils::hasText)
+                .toList();
     }
 
     private SkillResult<Object> adjust(RequestContext context, SkillSession session,

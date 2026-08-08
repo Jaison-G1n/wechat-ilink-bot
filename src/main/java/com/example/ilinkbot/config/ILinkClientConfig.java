@@ -67,6 +67,7 @@ public class ILinkClientConfig {
 
                     @Override
                     public void onLoginFailure(Throwable throwable) {
+                        wechatBotServiceProvider.getObject().markLoginFailed();
                         loginQrBrowserService.completeLogin("login-failure-or-expired");
                         log.error("登录失败", throwable);
                     }

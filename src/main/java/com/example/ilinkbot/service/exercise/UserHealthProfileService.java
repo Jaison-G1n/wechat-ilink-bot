@@ -37,7 +37,6 @@ public class UserHealthProfileService {
         return repository.findByUserId(userId);
     }
 
-    @Transactional(readOnly = true)
     public double getWeightKg(long userId) {
         return repository.findByUserId(userId)
                 .map(UserHealthProfileRecord::weightKg)
